@@ -35,6 +35,28 @@ export const padronPage = (orden: number, perPage: number) =>
 export const turnoutPercentage = ({ entries, electors }: Tally) =>
   Math.floor((entries.length / electors) * 100);
 
+/** Three-way merge: applies what `mine` changed since `base` onto `theirs`. */
+export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
+  const ordenes = ({ entries }: Tally) =>
+    new Set(entries.map((entry) => entry.orden));
+  const [before, kept, saved] = [base, mine, theirs].map(ordenes);
+  const entries = [
+    ...mine.entries.filter(
+      ({ orden }) => !before.has(orden) && !saved.has(orden),
+    ),
+    ...theirs.entries.filter(
+      ({ orden }) => !before.has(orden) || kept.has(orden),
+    ),
+  ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  const electors =
+    mine.electors === base.electors ? theirs.electors : mine.electors;
+  return {
+    ...theirs,
+    electors: Math.max(electors, highestOrden(entries)),
+    entries,
+  };
+};
+
 /** Accepts plain digits only, unlike Number(), which reads '1e2' or '0x10'. */
 const parseDigits = (
   text: string,

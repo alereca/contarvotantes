@@ -5,14 +5,33 @@ import {
   STORAGE_KEY,
   type Stored,
 } from './domain/storage';
-import { emptyTally, type Change, type Tally } from './domain/tally';
+import {
+  emptyTally,
+  mergeTally,
+  type Change,
+  type Tally,
+} from './domain/tally';
 
-/** While writes fail, memory holds entries that storage does not. */
-const reload = (current: Stored): Stored =>
-  current.status === 'ok' && !current.saved ? current : loadTally();
+type State = Stored & {
+  /** What storage held at the last sync, while writes fail. */
+  base?: Tally;
+};
+
+/** Merges this tab's unsaved changes into what other tabs saved since. */
+const reload = (current: State): State => {
+  const latest = loadTally();
+  if (current.status !== 'ok' || current.saved) return latest;
+  if (latest.status !== 'ok') return current;
+  const tally = mergeTally(
+    current.base ?? current.tally,
+    current.tally,
+    latest.tally,
+  );
+  return { status: 'ok', tally, saved: false, base: latest.tally };
+};
 
 export const useTally = () => {
-  const [stored, setStored] = useState(loadTally);
+  const [stored, setStored] = useState<State>(loadTally);
 
   useEffect(() => {
     // A null key means another tab cleared the whole storage.
@@ -23,8 +42,15 @@ export const useTally = () => {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const save = (tally: Tally) =>
-    setStored({ status: 'ok', tally, saved: saveTally(tally) });
+  const save = (tally: Tally, base: Tally) => {
+    const saved = saveTally(tally);
+    setStored({
+      status: 'ok',
+      tally,
+      saved,
+      base: saved ? undefined : base,
+    });
+  };
 
   /** Applies a change on top of what other tabs saved; returns its error. */
   const update = (change: (tally: Tally) => Change): string | null => {
@@ -38,11 +64,11 @@ export const useTally = () => {
       setStored(latest);
       return result.error;
     }
-    save(result.tally);
+    save(result.tally, latest.base ?? latest.tally);
     return null;
   };
 
-  const startOver = () => save(emptyTally());
+  const startOver = () => save(emptyTally(), emptyTally());
 
   return { stored, update, startOver };
 };

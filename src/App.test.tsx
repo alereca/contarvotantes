@@ -297,7 +297,7 @@ describe('two tabs', () => {
         tab.getByLabelText('Ingrese número de orden'),
         `${order}{Enter}`,
       );
-    return { tab, add, unmount };
+    return { user, tab, add, unmount };
   };
 
   it('does not overwrite entries made in the other tab', async () => {
@@ -323,6 +323,42 @@ describe('two tabs', () => {
     expect(
       b.tab.getByText(/Este número de orden ya fue ingresado/),
     ).toBeInTheDocument();
+  });
+
+  const failNextWrite = () =>
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+  it('keeps votes saved elsewhere while this tab could not write', async () => {
+    const a = openTab();
+    const b = openTab();
+
+    failNextWrite();
+    await a.add('1');
+    await b.add('2');
+    await a.add('3');
+
+    expect(storedIds()).toEqual([3, 2, 1]);
+    expect(a.tab.getByText('Votaron 3 de 350 electores')).toBeInTheDocument();
+    expect(a.tab.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps an unsaved deletion when merging the other tab', async () => {
+    localStorage.setItem('ids', '[1,2]');
+    const a = openTab();
+    const b = openTab();
+
+    failNextWrite();
+    await a.user.click(
+      within(a.tab.getAllByRole('row')[1]).getByRole('button'),
+    );
+    await a.user.click(screen.getByRole('button', { name: 'Borrar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await b.add('3');
+    await a.add('4');
+
+    expect(storedIds()).toEqual([4, 3, 2]);
   });
 
   it('refreshes on a storage event', async () => {
