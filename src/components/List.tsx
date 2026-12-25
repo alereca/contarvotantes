@@ -19,18 +19,22 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import { Delete } from '@mui/icons-material';
+import { padronPage } from '../domain/tally';
 
 interface IdListProps {
   ids: number[];
+  ordersPerPage: number;
   onDeleteId: (id: number) => void;
 }
 
-const IdList: React.FC<IdListProps> = ({ ids, onDeleteId }) => {
+const IdList: React.FC<IdListProps> = ({ ids, ordersPerPage, onDeleteId }) => {
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const rowsPerPage = 8;
-  const ordersPerPage = 32;
+
+  const lastPage = Math.max(0, Math.ceil(ids.length / rowsPerPage) - 1);
+  if (page > lastPage) setPage(lastPage);
 
   const startIndex = page * rowsPerPage;
   const endIndex = startIndex + rowsPerPage;
@@ -105,7 +109,7 @@ const IdList: React.FC<IdListProps> = ({ ids, onDeleteId }) => {
                 <TableRow key={index}>
                   <TableCell>{id}</TableCell>
                   <TableCell>
-                    {id ? Math.ceil(Number(id) / ordersPerPage) : null}
+                    {id ? padronPage(id, ordersPerPage) : null}
                   </TableCell>
                   <TableCell>
                     {id !== null && (

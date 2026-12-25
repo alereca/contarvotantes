@@ -1,38 +1,37 @@
 // src/components/App.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 
 import InputForm from './components/InputForm';
 import TotalCount from './components/Total';
 import IdList from './components/List';
-import { AppBar, Box, Button, Toolbar, Typography } from '@mui/material';
+import { Alert, AppBar, Box, Button, Toolbar, Typography } from '@mui/material';
 import SettingsIcon from '@mui/icons-material/Settings';
 import ConfigurationForm from './components/ConfigurationForm';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
+import RecoveryScreen from './components/RecoveryScreen';
+import {
+  addEntry,
+  removeEntry,
+  setElectors,
+  startNewDay,
+} from './domain/tally';
+import { useTally } from './useTally';
 
 const App: React.FC = () => {
-  // Load IDs from localStorage on initial render
-  const initialIds = JSON.parse(localStorage.getItem('ids') || '[]');
-  const [ids, setIds] = useState<number[]>(initialIds);
-  const intialTotal = Number(localStorage.getItem('total') || '350');
-  const [total, setTotal] = useState<number>(intialTotal);
+  const { stored, update, startOver } = useTally();
   const [showConfig, setShowConfig] = useState<boolean>(false);
 
-  // Update localStorage whenever ids change
-  useEffect(() => {
-    localStorage.setItem('ids', JSON.stringify(ids));
-  }, [ids]);
+  if (stored.status === 'unreadable') {
+    return <RecoveryScreen raw={stored.raw} onStartOver={startOver} />;
+  }
+  const { tally, saved } = stored;
+  const ids = tally.entries.map((entry) => entry.orden);
 
-  // Update localStorage whenever total changes
-  useEffect(() => {
-    localStorage.setItem('total', String(total));
-  }, [total]);
-
-  const handleAddId = (id: number) => {
-    setIds((prevIds) => [id, ...prevIds]);
-  };
+  const handleAdd = (orden: string) =>
+    update((current) => addEntry(current, orden, Date.now()));
 
   const handleDeleteId = (id: number) => {
-    setIds((prevIds) => prevIds.filter((prevId) => prevId !== id));
+    update((current) => removeEntry(current, id));
   };
 
   const handleOpenConfig = () => {
@@ -43,8 +42,14 @@ const App: React.FC = () => {
     setShowConfig(false);
   };
 
-  const onTotalChange = (total: number) => {
-    setTotal(total);
+  const handleSaveElectors = (electors: string) => {
+    const rejection = update((current) => setElectors(current, electors));
+    if (rejection === null) setShowConfig(false);
+    return rejection;
+  };
+
+  const handleNewDay = () => {
+    update(startNewDay);
     setShowConfig(false);
   };
 
@@ -68,19 +73,31 @@ const App: React.FC = () => {
           </Button>
         </Toolbar>
       </AppBar>
+      {!saved && (
+        <Alert severity="warning">
+          No se pudo guardar en este dispositivo. Si cerrás la página se pueden
+          perder los últimos cambios.
+        </Alert>
+      )}
       {showConfig ? (
         <ConfigurationForm
-          onTotalChange={onTotalChange}
-          setShowConfig={setShowConfig}
+          voted={ids.length}
+          onSave={handleSaveElectors}
+          onNewDay={handleNewDay}
+          onBack={handleMainPage}
         />
       ) : (
         <Box>
-          <InputForm ids={ids} onAddId={handleAddId} />
+          <InputForm onAdd={handleAdd} />
           <Box ml={2} mb={1}>
-            <TotalCount ids={ids} total={total} />
+            <TotalCount tally={tally} />
           </Box>
           <Box display="flex" justifyContent="center" alignItems="center">
-            <IdList ids={ids} onDeleteId={handleDeleteId} />
+            <IdList
+              ids={ids}
+              ordersPerPage={tally.perPage}
+              onDeleteId={handleDeleteId}
+            />
           </Box>
         </Box>
       )}
