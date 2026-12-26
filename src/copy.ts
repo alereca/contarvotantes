@@ -6,6 +6,8 @@ const time = new Intl.DateTimeFormat('es-AR', {
 const decimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
 
 export const copy = {
+  writeUnavailable:
+    'No se pudo coordinar el guardado entre pestañas. Volvé a intentarlo.',
   appName: 'Contarvotantes',
   mesa: (mesa: string) => `Mesa ${mesa}`,
   navigation: 'Navegación principal',
@@ -131,6 +133,16 @@ export const copy = {
       `${added} ${added === 1 ? 'nuevo votante' : 'nuevos votantes'}, ${existing} ya ${existing === 1 ? 'registrado' : 'registrados'}`,
     mismatch: (name: string) =>
       `El respaldo corresponde a otra mesa (${name}). Revisá que sea el archivo o código correcto antes de combinar.`,
+    outOfRange: (count: number, current: number, highest: number) =>
+      count === 1
+        ? `1 registro supera el total de ${current} electores: el número de orden ${highest}.`
+        : `${count} registros superan el total de ${current} electores. El número de orden más alto es ${highest}.`,
+    skipOutOfRange:
+      'Sin ampliar el total, esos registros no se van a importar.',
+    expandElectors: (current: number, highest: number) =>
+      `Ampliar el total de electores de ${current} a ${highest}`,
+    totalChanged:
+      'El total de electores cambió en otra pestaña. Revisá la vista previa antes de combinar.',
     confirm: 'Combinar registros',
     done: 'Registros combinados.',
   },

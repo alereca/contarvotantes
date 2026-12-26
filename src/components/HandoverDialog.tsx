@@ -3,22 +3,32 @@ import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import {
   Alert,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
+  FormControlLabel,
   Stack,
   TextField,
 } from '@mui/material';
 import { copy } from '../copy';
-import { parseHandoverInput, previewHandoverMerge } from '../domain/handover';
+import {
+  parseHandoverInput,
+  previewHandoverMerge,
+  type HandoverOptions,
+} from '../domain/handover';
 import { type Tally } from '../domain/tally';
 
 interface HandoverDialogProps {
   tally: Tally;
   onClose: () => void;
-  onMerge: (incoming: Tally) => string | null;
+  onMerge: (
+    incoming: Tally,
+    options: HandoverOptions,
+    reviewedElectors: number,
+  ) => Promise<string | null>;
 }
 
 export default function HandoverDialog({
@@ -32,10 +42,14 @@ export default function HandoverDialog({
   const readVersion = useRef(0);
   const [input, setInput] = useState('');
   const [reading, setReading] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [approvedElectors, setApprovedElectors] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const parsed = input.trim() && !reading ? parseHandoverInput(input) : null;
   const incoming = parsed && 'tally' in parsed ? parsed.tally : null;
-  const preview = incoming && previewHandoverMerge(tally, incoming);
+  const expandElectors = approvedElectors === tally.electors;
+  const preview =
+    incoming && previewHandoverMerge(tally, incoming, { expandElectors });
   const displayError =
     error ?? (parsed && 'error' in parsed ? parsed.error : null);
 
@@ -44,6 +58,7 @@ export default function HandoverDialog({
     event.target.value = '';
     if (!file) return;
     const version = ++readVersion.current;
+    setApprovedElectors(null);
     setReading(true);
     setError(null);
     try {
@@ -62,13 +77,24 @@ export default function HandoverDialog({
     }
   };
 
+  const merge = async () => {
+    if (!incoming || merging) return;
+    setMerging(true);
+    const result = await onMerge(incoming, { expandElectors }, tally.electors);
+    setMerging(false);
+    if (result) {
+      setApprovedElectors(null);
+      setError(result);
+    }
+  };
+
   return (
     <Dialog
       className="no-print"
       open
       fullWidth
       maxWidth="xs"
-      onClose={onClose}
+      onClose={merging ? undefined : onClose}
       aria-labelledby={heading}
       aria-describedby={description}
     >
@@ -86,10 +112,12 @@ export default function HandoverDialog({
             minRows={3}
             maxRows={5}
             value={input}
+            disabled={merging}
             onChange={(event) => {
               ++readVersion.current;
               setReading(false);
               setInput(event.target.value);
+              setApprovedElectors(null);
               setError(null);
             }}
           />
@@ -103,6 +131,7 @@ export default function HandoverDialog({
           />
           <Button
             variant="outlined"
+            disabled={merging}
             startIcon={<UploadFileOutlinedIcon />}
             onClick={() => fileInput.current?.click()}
           >
@@ -119,16 +148,50 @@ export default function HandoverDialog({
               {copy.handover.mismatch(copy.mesa(preview.incomingMesa))}
             </Alert>
           )}
+          {preview && preview.outOfRangeCount > 0 && (
+            <>
+              <Alert severity="warning">
+                {copy.handover.outOfRange(
+                  preview.outOfRangeCount,
+                  tally.electors,
+                  preview.highestOutOfRange,
+                )}
+                {!expandElectors && ` ${copy.handover.skipOutOfRange}`}
+              </Alert>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={expandElectors}
+                    disabled={merging}
+                    onChange={(_, checked) =>
+                      setApprovedElectors(checked ? tally.electors : null)
+                    }
+                  />
+                }
+                label={copy.handover.expandElectors(
+                  tally.electors,
+                  preview.highestOutOfRange,
+                )}
+              />
+            </>
+          )}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{copy.cancel}</Button>
+        <Button onClick={onClose} disabled={merging}>
+          {copy.cancel}
+        </Button>
         <Button
           variant="contained"
-          disabled={!incoming}
-          onClick={() => {
-            if (incoming) setError(onMerge(incoming));
-          }}
+          disabled={
+            merging ||
+            !preview ||
+            (preview.outOfRangeCount > 0 &&
+              !expandElectors &&
+              preview.newCount === 0 &&
+              preview.existingCount === 0)
+          }
+          onClick={() => void merge()}
         >
           {copy.handover.confirm}
         </Button>

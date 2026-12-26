@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { IDBFactory } from 'fake-indexeddb';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRegisterSW } from 'virtual:pwa-register/react';
@@ -31,10 +32,16 @@ const setup = () => {
 type User = ReturnType<typeof userEvent.setup>;
 
 const orderDisplay = () => screen.getByLabelText('Número de orden');
+let pendingWrite: Promise<unknown> | undefined;
+const settleWrite = () =>
+  act(async () => {
+    await pendingWrite;
+  });
 
 const addOrder = async (user: User, order: string) => {
   (document.activeElement as HTMLElement | null)?.blur();
   await user.keyboard(`${order}{Enter}`);
+  await settleWrite();
 };
 
 const openConfig = async (user: User) => {
@@ -46,6 +53,7 @@ const saveTotal = async (user: User, total: string) => {
   const field = screen.getByRole('textbox', { name: 'Total de electores' });
   await user.clear(field);
   await user.type(field, `${total}{Enter}`);
+  await settleWrite();
 };
 
 const recentRows = () =>
@@ -55,6 +63,15 @@ const recentRows = () =>
 
 const storedStore = (): TallyStore | null =>
   JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+
+const seedTally = (orders: number[] = [], electors = emptyTally().electors) => {
+  const tally = {
+    ...emptyTally(),
+    electors,
+    entries: orders.map((orden) => ({ orden })),
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(singleMesaStore(tally)));
+};
 
 const storedTally = () => {
   const store = storedStore();
@@ -84,11 +101,23 @@ const media = ({ desktop = false, dark = false } = {}) =>
 
 beforeEach(() => {
   media();
+  pendingWrite = undefined;
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: (_key: string, run: () => unknown) => {
+        pendingWrite = Promise.resolve().then(run);
+        return pendingWrite;
+      },
+    },
+  });
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, 'locks');
   vi.mocked(useRegisterSW).mockReset();
 });
 
@@ -312,14 +341,14 @@ describe('adding order numbers', () => {
     await user.click(screen.getByRole('button', { name: '7' }));
     await user.click(screen.getByRole('button', { name: 'Registrar' }));
 
+    await screen.findByText('N° 7 registrado · pág. 1');
     expect(turnout(1, 350)).toBeInTheDocument();
     expect(screen.getByText('N° 7 registrado · pág. 1')).toBeInTheDocument();
     expect(storedIds()).toEqual([7]);
   });
 
   it('restores saved entries and total', () => {
-    localStorage.setItem('ids', '[5,9]');
-    localStorage.setItem('total', '200');
+    seedTally([5, 9], 200);
 
     setup();
 
@@ -336,7 +365,7 @@ describe('adding order numbers', () => {
       screen.getByRole('button', { name: 'Activar modo claro' }),
     ).toHaveFocus();
     await user.keyboard('65{Enter}');
-    expect(storedIds()).toEqual([65]);
+    await waitFor(() => expect(storedIds()).toEqual([65]));
     expect(localStorage.getItem(THEME_KEY)).toBe('dark');
   });
 
@@ -362,16 +391,22 @@ describe('adding order numbers', () => {
   it('undoes a successful registration and restores the empty state', async () => {
     const { user } = setup();
     await addOrder(user, '214');
-    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
-    expect(screen.getByText('Todavía no hay registros.')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Deshacer' }));
+    expect(
+      await screen.findByText('Todavía no hay registros.'),
+    ).toBeInTheDocument();
     expect(storedIds()).toEqual([]);
   });
 
-  it('dismisses success after five seconds without removing the registration', () => {
-    vi.useFakeTimers();
+  it('dismisses success after five seconds without removing the registration', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const request = vi.spyOn(navigator.locks, 'request');
     render(<App />);
     fireEvent.keyDown(document.body, { key: '7' });
-    fireEvent.keyDown(document.body, { key: 'Enter' });
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Enter' });
+      await request.mock.results[0]?.value;
+    });
     expect(
       screen.getByRole('button', { name: 'Deshacer' }),
     ).toBeInTheDocument();
@@ -385,7 +420,7 @@ describe('adding order numbers', () => {
 
 describe('duplicate order numbers', () => {
   it('rejects a number that was already entered', async () => {
-    localStorage.setItem('ids', '[12]');
+    seedTally([12]);
     const { user } = setup();
 
     await addOrder(user, '12');
@@ -399,11 +434,13 @@ describe('duplicate order numbers', () => {
 
   it('shows the timestamp and takes Ver to the focused registration', async () => {
     localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify({
-        ...emptyTally(),
-        entries: [{ orden: 214, at: new Date(2026, 0, 1, 10, 42).getTime() }],
-      }),
+      STORAGE_KEY,
+      JSON.stringify(
+        singleMesaStore({
+          ...emptyTally(),
+          entries: [{ orden: 214, at: new Date(2026, 0, 1, 10, 42).getTime() }],
+        }),
+      ),
     );
     const { user } = setup();
     await addOrder(user, '214');
@@ -428,10 +465,11 @@ describe('duplicate order numbers', () => {
   });
 
   it('lets Quitar remove the duplicate while keeping the draft', async () => {
-    localStorage.setItem('ids', '[12]');
+    seedTally([12]);
     const { user } = setup();
     await addOrder(user, '12');
     await user.click(screen.getByRole('button', { name: 'Quitar' }));
+    await settleWrite();
     expect(storedIds()).toEqual([]);
     expect(orderDisplay()).toHaveTextContent('12');
   });
@@ -446,7 +484,7 @@ describe('deleting order numbers', () => {
   };
 
   it('deletes after confirmation', async () => {
-    localStorage.setItem('ids', '[40,41]');
+    seedTally([40, 41]);
     const { user } = setup();
 
     const dialog = await askToDelete(user);
@@ -460,7 +498,7 @@ describe('deleting order numbers', () => {
   });
 
   it('keeps the entry when cancelled', async () => {
-    localStorage.setItem('ids', '[40]');
+    seedTally([40]);
     const { user } = setup();
 
     const dialog = await askToDelete(user);
@@ -469,6 +507,34 @@ describe('deleting order numbers', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(storedIds()).toEqual([40]);
   });
+
+  it.each([
+    [
+      { orden: 40, at: 10 },
+      { orden: 40, at: 20 },
+    ],
+    [
+      { orden: 40, at: 10, id: 'first' },
+      { orden: 40, at: 10, id: 'second' },
+    ],
+  ])(
+    'does not remove a replacement registered while confirmation was open (%j → %j)',
+    async (entry, replacement) => {
+      const tally = { ...emptyTally(), entries: [entry] };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(singleMesaStore(tally)));
+      const { user } = setup();
+      const dialog = await askToDelete(user);
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(singleMesaStore({ ...tally, entries: [replacement] })),
+      );
+      fireEvent(window, new StorageEvent('storage', { key: STORAGE_KEY }));
+
+      await user.click(within(dialog).getByRole('button', { name: 'Quitar' }));
+      await settleWrite();
+      expect(storedTally()?.entries).toEqual([replacement]);
+    },
+  );
 });
 
 describe('configuring the mesa and padrón', () => {
@@ -506,8 +572,10 @@ describe('configuring the mesa and padrón', () => {
 
   it('prefills settings and updates the title and page preview on save', async () => {
     localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify({ ...emptyTally(), mesa: '1234', electors: 200 }),
+      STORAGE_KEY,
+      JSON.stringify(
+        singleMesaStore({ ...emptyTally(), mesa: '1234', electors: 200 }),
+      ),
     );
     const { user } = setup();
 
@@ -528,7 +596,7 @@ describe('configuring the mesa and padrón', () => {
     await user.type(page, '16');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(
-      screen.getByRole('heading', { name: 'Mesa 5678' }),
+      await screen.findByRole('heading', { name: 'Mesa 5678' }),
     ).toBeInTheDocument();
     expect(storedTally()?.perPage).toBe(16);
     (document.activeElement as HTMLElement)?.blur();
@@ -539,11 +607,11 @@ describe('configuring the mesa and padrón', () => {
 
 describe('unreadable saved data', () => {
   it.each([
-    ['ids', '[1,2'],
-    ['ids', '{"a":1}'],
-    ['ids', '[1,"2"]'],
-    ['total', 'abc'],
-    ['contarvotantes', 'null'],
+    [STORAGE_KEY, '[1,2'],
+    [STORAGE_KEY, '{"a":1}'],
+    [STORAGE_KEY, '[1,"2"]'],
+    [STORAGE_KEY, 'abc'],
+    [STORAGE_KEY, 'null'],
     [STORAGE_KEY, '{"version":2}'],
   ])('shows a recovery screen for %s = %s', (key, raw) => {
     localStorage.setItem(key, raw);
@@ -562,11 +630,11 @@ describe('unreadable saved data', () => {
   });
 
   it('starts over only after confirmation', async () => {
-    localStorage.setItem('ids', '[1,2');
+    localStorage.setItem(STORAGE_KEY, '[1,2');
     const { user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'Empezar de nuevo' }));
-    expect(localStorage.getItem('ids')).toBe('[1,2');
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('[1,2');
     await user.click(
       within(screen.getByRole('dialog')).getByRole('button', {
         name: 'Borrar y empezar',
@@ -575,7 +643,7 @@ describe('unreadable saved data', () => {
 
     expect(turnout(0, 350)).toBeInTheDocument();
     expect(storedTally()?.entries).toEqual([]);
-    expect(localStorage.getItem('ids')).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEY)).not.toBe('[1,2');
   });
 });
 
@@ -597,6 +665,7 @@ describe('multiple mesas', () => {
     });
     await user.clear(total);
     await user.click(within(form).getByRole('button', { name: 'Crear mesa' }));
+    await settleWrite();
     expect(within(form).getByRole('alert')).toHaveTextContent(
       'Ingresá un número.',
     );
@@ -615,7 +684,7 @@ describe('multiple mesas', () => {
     await user.type(name, '43');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await user.click(
-      screen.getByRole('button', { name: /Cambiar de mesa.*43/ }),
+      await screen.findByRole('button', { name: /Cambiar de mesa.*43/ }),
     );
     const mesas = screen.getByRole('dialog', { name: 'Mesas' });
     expect(
@@ -679,6 +748,46 @@ describe('multiple mesas', () => {
 });
 
 describe('device handover', () => {
+  it('requires approval to expand the receiving total for an out-of-range code', async () => {
+    const target = { ...emptyTally(), electors: 200 };
+    const incoming = { ...emptyTally(), entries: [{ orden: 329, at: 10 }] };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(singleMesaStore(target)));
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    await user.click(
+      screen.getByRole('button', { name: 'Importar / combinar' }),
+    );
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Importar / combinar' }),
+    );
+    const input = dialog.getByRole('textbox', {
+      name: 'Código de relevo o respaldo JSON',
+    });
+    const confirm = dialog.getByRole('button', { name: 'Combinar registros' });
+    await user.click(input);
+    await user.paste(encodeHandoverCode(incoming));
+
+    expect(confirm).toBeDisabled();
+    expect(dialog.getByRole('alert')).toHaveTextContent(/1.*200.*329/);
+    const approval = dialog.getByRole('checkbox', {
+      name: /ampliar.*200.*329/i,
+    });
+    expect(approval).not.toBeChecked();
+    await user.click(approval);
+    await user.clear(input);
+    await user.paste(encodeHandoverCode(incoming));
+    expect(confirm).toBeDisabled();
+    expect(dialog.getByRole('checkbox')).not.toBeChecked();
+    await user.click(dialog.getByRole('checkbox'));
+    await user.click(confirm);
+    await settleWrite();
+    expect(storedTally()).toEqual({
+      ...target,
+      electors: 329,
+      entries: incoming.entries,
+    });
+  });
+
   it('previews a pasted code, warns about the mesa and only merges on confirmation', async () => {
     const target = {
       ...emptyTally(),
@@ -767,41 +876,19 @@ describe('device handover', () => {
     expect(
       await screen.findByText(/Código de relevo copiado/),
     ).toBeInTheDocument();
+    const tally = storedTally()!;
     expect(parseHandoverInput(await navigator.clipboard.readText())).toEqual({
-      tally: storedTally(),
+      tally: {
+        ...tally,
+        entries: tally.entries.map(({ orden, at }) => ({ orden, at })),
+      },
     });
   });
 });
 
-describe('legacy data', () => {
-  it('migrates ids and total without timestamps and drops the old keys', () => {
-    localStorage.setItem('ids', '[5,9]');
-    localStorage.setItem('total', '200');
-
-    setup();
-
-    expect(storedTally()).toEqual({
-      version: 1,
-      mesa: '',
-      electors: 200,
-      perPage: 32,
-      entries: [{ orden: 5 }, { orden: 9 }],
-    });
-    expect(localStorage.getItem('ids')).toBeNull();
-    expect(localStorage.getItem('total')).toBeNull();
-  });
-
-  it('never loads more than 100% turnout', () => {
-    localStorage.setItem('ids', '[47,3,1]');
-    localStorage.setItem('total', '2');
-
-    setup();
-
-    expect(turnout(3, 47)).toBeInTheDocument();
-  });
-
-  it('keeps the old keys and warns while writing fails', async () => {
-    localStorage.setItem('ids', '[5]');
+describe('storage write errors', () => {
+  it('preserves the last saved tally and warns while writing fails', async () => {
+    seedTally([5]);
     const setItem = vi
       .spyOn(Storage.prototype, 'setItem')
       .mockImplementation(() => {
@@ -814,13 +901,12 @@ describe('legacy data', () => {
 
     expect(turnout(3, 350)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
-    expect(localStorage.getItem('ids')).toBe('[5]');
+    expect(storedIds()).toEqual([5]);
 
     setItem.mockRestore();
     await addOrder(user, '8');
 
     expect(storedIds()).toEqual([8, 7, 6, 5]);
-    expect(localStorage.getItem('ids')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
@@ -835,9 +921,58 @@ describe('two tabs', () => {
         await user.click(tab.getByRole('button', { name: digit }));
       }
       await user.click(tab.getByRole('button', { name: 'Registrar' }));
+      await settleWrite();
     };
     return { user, tab, add, unmount };
   };
+
+  it('waits for the cross-tab lock before acknowledging and persisting both entries', async () => {
+    let release!: () => void;
+    let queue = new Promise<unknown>((resolve) => {
+      release = () => resolve(undefined);
+    });
+    const request = vi.fn((_key: string, run: () => unknown) => {
+      queue = queue.then(run);
+      return queue;
+    });
+    vi.spyOn(navigator.locks, 'request').mockImplementation(
+      request as typeof navigator.locks.request,
+    );
+    const a = openTab();
+    const b = openTab();
+    await a.add('1');
+    await b.add('2');
+
+    expect(storedIds()).toEqual([]);
+    expect(a.tab.queryByText(/N° 1 registrado/)).toBeNull();
+    expect(b.tab.queryByText(/N° 2 registrado/)).toBeNull();
+    expect(request.mock.calls.map(([key]) => key)).toEqual([
+      STORAGE_KEY,
+      STORAGE_KEY,
+    ]);
+
+    await act(async () => {
+      release();
+      await queue;
+    });
+    expect(a.tab.getByText(/N° 1 registrado/)).toBeInTheDocument();
+    expect(b.tab.getByText(/N° 2 registrado/)).toBeInTheDocument();
+    expect(storedIds().sort((a, b) => a - b)).toEqual([1, 2]);
+  });
+
+  it('does not acknowledge a registration when locking is unavailable', async () => {
+    vi.spyOn(navigator.locks, 'request').mockRejectedValueOnce(
+      new DOMException('Unavailable'),
+    );
+    const a = openTab();
+    await a.add('1');
+
+    expect(
+      await a.tab.findByText(/No se pudo coordinar el guardado/),
+    ).toBeInTheDocument();
+    expect(a.tab.queryByText(/N° 1 registrado/)).toBeNull();
+    expect(storedIds()).toEqual([]);
+  });
 
   it('does not overwrite entries made in the other tab', async () => {
     const a = openTab();
@@ -850,6 +985,17 @@ describe('two tabs', () => {
     setup();
 
     expect(turnout(2, 350)).toBeInTheDocument();
+  });
+
+  it('uses the last committed snapshot even if a renderer reads stale local storage', async () => {
+    const a = openTab();
+    const b = openTab();
+    await a.add('1');
+    expect(await a.tab.findByText(/N° 1 registrado/)).toBeInTheDocument();
+    vi.spyOn(Storage.prototype, 'getItem').mockReturnValueOnce(null);
+    await b.add('2');
+    expect(await b.tab.findByText(/N° 2 registrado/)).toBeInTheDocument();
+    expect(storedIds()).toEqual([2, 1]);
   });
 
   it('rejects a number entered in the other tab', async () => {
@@ -884,7 +1030,7 @@ describe('two tabs', () => {
   });
 
   it('keeps an unsaved deletion when merging the other tab', async () => {
-    localStorage.setItem('ids', '[1,2]');
+    seedTally([1, 2]);
     const a = openTab();
     const b = openTab();
 
@@ -928,6 +1074,7 @@ describe('two tabs', () => {
     fireEvent(window, new StorageEvent('storage', { key: STORAGE_KEY }));
 
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await settleWrite();
     expect(storedTally()).toEqual({
       ...initial,
       mesa: '1234',
@@ -940,7 +1087,7 @@ describe('two tabs', () => {
 
 describe('order number range', () => {
   it('accepts numbers up to the configured electors', async () => {
-    localStorage.setItem('total', '400');
+    seedTally([], 400);
     const { user } = setup();
 
     await addOrder(user, '380');
@@ -949,7 +1096,7 @@ describe('order number range', () => {
   });
 
   it('rejects numbers above the configured electors', async () => {
-    localStorage.setItem('total', '200');
+    seedTally([], 200);
     const { user } = setup();
 
     await addOrder(user, '201');
@@ -986,7 +1133,7 @@ describe('strict digits', () => {
   );
 
   it('does not offer to remove a registration when a decimal parses to that number', async () => {
-    localStorage.setItem('ids', '[1]');
+    seedTally([1]);
     const { user } = setup();
     await addOrder(user, '1.0');
     expect(
@@ -1024,6 +1171,7 @@ describe('configuration', () => {
 
     await openConfig(user);
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await settleWrite();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(storedIds()).toEqual([65]);
   });
@@ -1036,12 +1184,13 @@ describe('configuration', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
 
+    await settleWrite();
     expect(screen.getByRole('alert')).toHaveTextContent('Ingresá un número.');
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled();
   });
 
   it('rejects a total below the highest entered number', async () => {
-    localStorage.setItem('ids', '[47,3]');
+    seedTally([47, 3]);
     const { user } = setup();
 
     await saveTotal(user, '20');
@@ -1059,6 +1208,7 @@ describe('configuration', () => {
     const page = screen.getByRole('textbox', { name: 'Electores por página' });
     await user.clear(page);
     await user.type(page, '101{Enter}');
+    await settleWrite();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Ingresá un número entero del 1 al 100',
     );
@@ -1085,7 +1235,7 @@ describe('configuration', () => {
 
 describe('navigation and initial views', () => {
   it('limits Cargar to six and shows the interactive grid by page in Padrón', async () => {
-    localStorage.setItem('ids', '[64,35,33,25,24,12,6]');
+    seedTally([64, 35, 33, 25, 24, 12, 6]);
     const { user } = setup();
     expect(recentRows()).toHaveLength(6);
     await choose(user, 'Padrón');
@@ -1160,16 +1310,18 @@ describe('turnout summary', () => {
   it('shows the hourly counts, legacy note, current pace and closing projection', async () => {
     fixedNow();
     localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify({
-        ...emptyTally(),
-        mesa: '1234',
-        entries: [
-          { orden: 3, at: at(10) },
-          { orden: 2, at: at(8) },
-          { orden: 1 },
-        ],
-      }),
+      STORAGE_KEY,
+      JSON.stringify(
+        singleMesaStore({
+          ...emptyTally(),
+          mesa: '1234',
+          entries: [
+            { orden: 3, at: at(10) },
+            { orden: 2, at: at(8) },
+            { orden: 1 },
+          ],
+        }),
+      ),
     );
     const { user } = setup();
     await choose(user, 'Resumen');
@@ -1188,7 +1340,7 @@ describe('turnout summary', () => {
   });
 
   it('shows an empty chart state for an all-legacy tally', async () => {
-    localStorage.setItem('ids', '[1,2]');
+    seedTally([1, 2]);
     const { user } = setup();
     await choose(user, 'Resumen');
     expect(
@@ -1302,9 +1454,10 @@ describe('interactive padrón grid', () => {
     });
     await user.click(cell);
 
+    await settleWrite();
     expect(storedIds()).toEqual([5]);
     expect(
-      within(padron).getByText('N° 5 registrado · pág. 1'),
+      await within(padron).findByText('N° 5 registrado · pág. 1'),
     ).toBeInTheDocument();
     expect(within(padron).getByText('1/32 votaron')).toBeInTheDocument();
     expect(
@@ -1312,7 +1465,7 @@ describe('interactive padrón grid', () => {
     ).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(within(padron).getByRole('button', { name: 'Deshacer' }));
-    expect(storedIds()).toEqual([]);
+    await waitFor(() => expect(storedIds()).toEqual([]));
     expect(within(padron).getByText('0/32 votaron')).toBeInTheDocument();
     expect(
       within(padron).getByRole('button', {
@@ -1323,16 +1476,18 @@ describe('interactive padrón grid', () => {
 
   it('filters by Todos, Votaron, and Faltan and shows empty-page messages', async () => {
     localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify({
-        ...emptyTally(),
-        electors: 4,
-        perPage: 2,
-        entries: [
-          { orden: 1, at: new Date(2026, 0, 1, 9, 0).getTime() },
-          { orden: 2, at: new Date(2026, 0, 1, 9, 15).getTime() },
-        ],
-      }),
+      STORAGE_KEY,
+      JSON.stringify(
+        singleMesaStore({
+          ...emptyTally(),
+          electors: 4,
+          perPage: 2,
+          entries: [
+            { orden: 1, at: new Date(2026, 0, 1, 9, 0).getTime() },
+            { orden: 2, at: new Date(2026, 0, 1, 9, 15).getTime() },
+          ],
+        }),
+      ),
     );
     const { user } = setup();
     await choose(user, 'Padrón');
@@ -1364,7 +1519,7 @@ describe('interactive padrón grid', () => {
   });
 
   it('searches and jumps directly to an order number, resetting conflicting filters', async () => {
-    localStorage.setItem('ids', '[12]');
+    seedTally([12]);
     const { user } = setup();
     await choose(user, 'Padrón');
     const padron = screen.getByRole('region', { name: 'Padrón' });
@@ -1404,11 +1559,13 @@ describe('interactive padrón grid', () => {
   it('jumps to and focuses a duplicate on desktop without leaking search keys to Cargar', async () => {
     media({ desktop: true });
     localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify({
-        ...emptyTally(),
-        entries: [{ orden: 100, at: new Date(2026, 0, 1, 11, 5).getTime() }],
-      }),
+      STORAGE_KEY,
+      JSON.stringify(
+        singleMesaStore({
+          ...emptyTally(),
+          entries: [{ orden: 100, at: new Date(2026, 0, 1, 11, 5).getTime() }],
+        }),
+      ),
     );
     const { user } = setup();
     const padron = screen.getByRole('region', { name: 'Padrón' });
@@ -1436,7 +1593,7 @@ describe('interactive padrón grid', () => {
     ).toHaveFocus();
 
     await addOrder(user, '100');
-    await user.click(screen.getByRole('button', { name: 'Ver' }));
+    await user.click(await screen.findByRole('button', { name: 'Ver' }));
 
     expect(
       within(padron).getByRole('heading', { name: 'Pág. 4 de 11' }),
@@ -1474,8 +1631,7 @@ describe('new election day', () => {
   };
 
   it('clears the entries and keeps the electors after confirmation', async () => {
-    localStorage.setItem('ids', '[1,2]');
-    localStorage.setItem('total', '200');
+    seedTally([1, 2], 200);
     const { user } = setup();
 
     const dialog = await askToReset(user);
@@ -1492,7 +1648,7 @@ describe('new election day', () => {
   });
 
   it('keeps the entries when cancelled', async () => {
-    localStorage.setItem('ids', '[1,2]');
+    seedTally([1, 2]);
     const { user } = setup();
 
     const dialog = await askToReset(user);

@@ -6,7 +6,7 @@ import { type Entry } from '../domain/tally';
 interface EntryRowProps {
   entry: Entry;
   page?: number;
-  onRemove: (orden: number) => void;
+  onRemove: (entry: Entry) => void;
 }
 
 export default function EntryRow({ entry, page, onRemove }: EntryRowProps) {
@@ -52,7 +52,7 @@ export default function EntryRow({ entry, page, onRemove }: EntryRowProps) {
       </Box>
       <IconButton
         aria-label={copy.removeOrder(entry.orden)}
-        onClick={() => onRemove(entry.orden)}
+        onClick={() => onRemove(entry)}
         color="error"
       >
         <DeleteOutlineIcon fontSize="small" />

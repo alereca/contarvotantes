@@ -39,11 +39,13 @@ import RecoveryScreen from './components/RecoveryScreen';
 import ResumenView from './components/ResumenView';
 import SettingsDialog from './components/SettingsDialog';
 import { copy } from './copy';
+import { type HandoverOptions } from './domain/handover';
 import {
   addEntry,
   getActiveMesa,
   padronPage,
   removeEntry,
+  sameEntry,
   startNewDay,
   updateConfig,
   type Entry,
@@ -97,7 +99,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const [showMesas, setShowMesas] = useState<'manage' | 'add' | null>(null);
   const [showHandover, setShowHandover] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Mesa | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<number | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Entry | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ orden: number } | null>(
     null,
   );
@@ -138,12 +140,18 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     return () => serviceWorker?.removeEventListener('controllerchange', reload);
   }, []);
 
-  const register = (value: string): Registration => {
-    const entry = { orden: Number(value), at: Date.now() };
+  const register = async (value: string): Promise<Registration> => {
+    const entry = {
+      orden: Number(value),
+      at: Date.now(),
+      id: Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) =>
+        part.toString(16).padStart(8, '0'),
+      ).join(''),
+    };
     let duplicate: Entry | undefined;
     let page = 0;
-    const error = update((current) => {
-      const result = addEntry(current, value, entry.at);
+    const error = await update((current) => {
+      const result = addEntry(current, value, entry.at, entry.id);
       if ('error' in result) {
         if (/^\d+$/.test(value) && entry.orden <= current.electors) {
           duplicate = current.entries.find(
@@ -158,24 +166,27 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     return error === null ? { entry, page } : { error, duplicate };
   };
 
-  const removeExact = (entry: Entry) => {
-    update((current) =>
-      current.entries.some(
-        ({ orden, at }) => orden === entry.orden && at === entry.at,
-      )
+  const removeExact = async (entry: Entry) => {
+    const error = await update((current) =>
+      current.entries.some((candidate) => sameEntry(candidate, entry))
         ? removeEntry(current, entry.orden)
         : { tally: current },
     );
+    if (error) setNotice({ message: error, severity: 'error' });
   };
 
-  const saveConfig = (config: Partial<TallyConfig>) => {
-    const error = update((current) => updateConfig(current, config));
+  const saveConfig = async (config: Partial<TallyConfig>) => {
+    const error = await update((current) => updateConfig(current, config));
     if (error === null) setShowSettings(false);
     return error;
   };
 
-  const newDay = () => {
-    update(startNewDay);
+  const newDay = async () => {
+    const error = await update(startNewDay);
+    if (error) {
+      setNotice({ message: error, severity: 'error' });
+      return;
+    }
     setShowSettings(false);
     setFocusRequest(null);
     setView('cargar');
@@ -189,8 +200,8 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
 
   const closeMesas = () => setShowMesas(null);
 
-  const changeMesa = (change: () => string | null) => {
-    const error = change();
+  const changeMesa = async (change: () => Promise<string | null>) => {
+    const error = await change();
     if (error === null) {
       closeMesas();
       setFocusRequest(null);
@@ -198,16 +209,21 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     return error;
   };
 
-  const confirmMesaDeletion = () => {
+  const confirmMesaDeletion = async () => {
     if (!deleteTarget) return;
-    const error = deleteMesa(deleteTarget.id);
-    if (error) setNotice({ message: error, severity: 'error' });
+    const pending = deleteMesa(deleteTarget.id);
     setDeleteTarget(null);
+    const error = await pending;
+    if (error) setNotice({ message: error, severity: 'error' });
     setFocusRequest(null);
   };
 
-  const mergeHandover = (incoming: Tally) => {
-    const error = mergeActiveTally(incoming);
+  const mergeHandover = async (
+    incoming: Tally,
+    options: HandoverOptions,
+    reviewedElectors: number,
+  ) => {
+    const error = await mergeActiveTally(incoming, options, reviewedElectors);
     if (error === null) {
       setShowHandover(false);
       setNotice({ message: copy.handover.done, severity: 'success' });
@@ -558,12 +574,13 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
             open={removeTarget !== null}
             title={copy.removeTitle}
             message={
-              removeTarget === null ? '' : copy.removeMessage(removeTarget)
+              removeTarget === null
+                ? ''
+                : copy.removeMessage(removeTarget.orden)
             }
             confirmLabel={copy.remove}
             onConfirm={() => {
-              if (removeTarget !== null)
-                update((current) => removeEntry(current, removeTarget));
+              if (removeTarget !== null) void removeExact(removeTarget);
               setRemoveTarget(null);
             }}
             onCancel={() => setRemoveTarget(null)}
