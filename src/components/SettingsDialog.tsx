@@ -49,8 +49,7 @@ export default function SettingsDialog({
       if (config[field] !== initialConfig[field])
         changes[field] = config[field];
     }
-    if (Object.keys(changes).length === 0) onClose();
-    else setError(onSave(changes));
+    setError(onSave(changes));
   };
 
   return (

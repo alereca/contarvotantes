@@ -599,6 +599,22 @@ describe('strict digits', () => {
 });
 
 describe('configuration', () => {
+  it('retries a pending tally write when saving unchanged settings', async () => {
+    const { user } = setup();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+    await addOrder(user, '65');
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
+    expect(storedTally()).toBeNull();
+
+    await openConfig(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(storedIds()).toEqual([65]);
+  });
+
   it('keeps Guardar enabled after saving an empty field', async () => {
     const { user } = setup();
     await openConfig(user);
