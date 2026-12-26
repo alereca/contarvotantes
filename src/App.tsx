@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import DialpadIcon from '@mui/icons-material/Dialpad';
 import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined';
@@ -88,6 +88,11 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
   const dark = theme.palette.mode === 'dark';
   const tally = stored.status === 'ok' ? stored.tally : null;
+  const hasUnsavedChanges = stored.status === 'ok' && !stored.saved;
+
+  useLayoutEffect(() => {
+    if (hasUnsavedChanges) reloadApproved.current = false;
+  }, [hasUnsavedChanges]);
 
   useEffect(() => {
     const serviceWorker = navigator.serviceWorker;
@@ -155,15 +160,17 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   };
 
   const acceptUpdate = async () => {
+    if (hasUnsavedChanges) return;
     reloadApproved.current = true;
     const registration = await navigator.serviceWorker
       ?.getRegistration()
       .catch(() => undefined);
+    if (!reloadApproved.current) return;
     if (registration && !registration.waiting) window.location.reload();
     else await updateServiceWorker(true);
   };
 
-  const updateBanner = needRefresh && (
+  const updateBanner = needRefresh && !hasUnsavedChanges && (
     <Alert
       severity="info"
       onClose={() => setNeedRefresh(false)}
@@ -297,7 +304,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
           }}
         >
           {updateBanner}
-          {!stored.saved && (
+          {hasUnsavedChanges && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               {copy.savingError}
             </Alert>

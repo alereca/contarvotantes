@@ -133,6 +133,58 @@ describe('PWA status', () => {
     ).not.toBeInTheDocument();
     expect(updateServiceWorker).not.toHaveBeenCalled();
   });
+
+  it('offers the update again only after pending attendance is saved', async () => {
+    const updateServiceWorker = waitingWorker();
+    const { user } = setup();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+    await addOrder(user, '42');
+    expect(turnout(1, 350)).toBeInTheDocument();
+    expect(storedIds()).toEqual([]);
+    expect(screen.getByText(/No se pudo guardar/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Actualizar' }),
+    ).not.toBeInTheDocument();
+    expect(updateServiceWorker).not.toHaveBeenCalled();
+
+    await addOrder(user, '108');
+    expect(storedIds()).toEqual([108, 42]);
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(updateServiceWorker).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('cancels an update if saving fails while preparing to activate it', async () => {
+    const updateServiceWorker = waitingWorker();
+    const registration = Promise.withResolvers<{ waiting: object }>();
+    const serviceWorker = Object.assign(new EventTarget(), {
+      getRegistration: vi.fn(() => registration.promise),
+    });
+    vi.stubGlobal(
+      'navigator',
+      new Proxy(navigator, {
+        get: (target, key) =>
+          key === 'serviceWorker'
+            ? serviceWorker
+            : Reflect.get(target, key, target),
+      }),
+    );
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(serviceWorker.getRegistration).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    await addOrder(user, '42');
+    await act(async () => registration.resolve({ waiting: {} }));
+
+    expect(updateServiceWorker).not.toHaveBeenCalled();
+    expect(turnout(1, 350)).toBeInTheDocument();
+    expect(storedIds()).toEqual([]);
+  });
 });
 
 describe('screen wake lock', () => {
