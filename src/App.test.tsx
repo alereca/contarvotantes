@@ -226,6 +226,46 @@ describe('PWA status', () => {
     expect(turnout(1, 350)).toBeInTheDocument();
     expect(storedIds()).toEqual([]);
   });
+
+  it('blocks activation while a registration waits for the cross-tab lock', async () => {
+    const updateServiceWorker = waitingWorker();
+    const registration = Promise.withResolvers<{ waiting: object }>();
+    const serviceWorker = Object.assign(new EventTarget(), {
+      getRegistration: vi.fn(() => registration.promise),
+    });
+    vi.stubGlobal(
+      'navigator',
+      new Proxy(navigator, {
+        get: (target, key) =>
+          key === 'serviceWorker'
+            ? serviceWorker
+            : Reflect.get(target, key, target),
+      }),
+    );
+    const release = Promise.withResolvers<void>();
+    const request = vi
+      .spyOn(navigator.locks, 'request')
+      .mockImplementationOnce(((_key: string, run: () => unknown) =>
+        release.promise.then(run)) as typeof navigator.locks.request);
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await addOrder(user, '42');
+    expect(request).toHaveBeenCalledOnce();
+    expect(storedIds()).toEqual([]);
+    expect(
+      screen.queryByRole('button', { name: 'Actualizar' }),
+    ).not.toBeInTheDocument();
+    await act(async () => registration.resolve({ waiting: {} }));
+    expect(updateServiceWorker).not.toHaveBeenCalled();
+
+    await act(async () => {
+      release.resolve();
+      await request.mock.results[0]?.value;
+    });
+    expect(storedIds()).toEqual([42]);
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(updateServiceWorker).toHaveBeenCalledExactlyOnceWith(true);
+  });
 });
 
 describe('screen wake lock', () => {

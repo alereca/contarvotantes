@@ -77,6 +77,8 @@ const getPreference = (): PaletteMode | null => {
 function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const {
     stored,
+    pendingWrites,
+    canReload,
     update,
     startOver,
     selectMesa,
@@ -126,19 +128,20 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     setFocusRequest(null);
   }
   const hasUnsavedChanges = stored.status === 'ok' && !stored.saved;
+  const reloadBlocked = hasUnsavedChanges || pendingWrites > 0;
 
   useLayoutEffect(() => {
-    if (hasUnsavedChanges) reloadApproved.current = false;
-  }, [hasUnsavedChanges]);
+    if (reloadBlocked) reloadApproved.current = false;
+  }, [reloadBlocked]);
 
   useEffect(() => {
     const serviceWorker = navigator.serviceWorker;
     const reload = () => {
-      if (reloadApproved.current) window.location.reload();
+      if (reloadApproved.current && canReload()) window.location.reload();
     };
     serviceWorker?.addEventListener('controllerchange', reload);
     return () => serviceWorker?.removeEventListener('controllerchange', reload);
-  }, []);
+  }, [canReload]);
 
   const register = async (value: string): Promise<Registration> => {
     const entry = {
@@ -239,17 +242,17 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   };
 
   const acceptUpdate = async () => {
-    if (hasUnsavedChanges) return;
+    if (!canReload()) return;
     reloadApproved.current = true;
     const registration = await navigator.serviceWorker
       ?.getRegistration()
       .catch(() => undefined);
-    if (!reloadApproved.current) return;
+    if (!reloadApproved.current || !canReload()) return;
     if (registration && !registration.waiting) window.location.reload();
     else await updateServiceWorker(true);
   };
 
-  const updateBanner = needRefresh && !hasUnsavedChanges && (
+  const updateBanner = needRefresh && !reloadBlocked && (
     <Alert
       className="no-print"
       severity="info"

@@ -3,7 +3,7 @@ import { type TallyStore } from './tally';
 
 const lockStore = 'lock';
 
-type WriteTransaction<T> = (
+export type WriteTransaction<T> = (
   snapshot: TallyStore | null,
   persist: (store: TallyStore, onCommit: () => void) => void,
 ) => T;

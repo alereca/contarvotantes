@@ -7,7 +7,7 @@ import {
 } from './domain/storage';
 import { copy } from './copy';
 import { mergeHandover, type HandoverOptions } from './domain/handover';
-import { withStoreLock } from './domain/storeLock';
+import { withStoreLock, type WriteTransaction } from './domain/storeLock';
 import {
   createMesa,
   deleteMesa,
@@ -42,6 +42,14 @@ const reload = (current: State, latest = loadStore()): State => {
 export const useTally = () => {
   const [stored, setStored] = useState<State>(loadStore);
   const storedRef = useRef(stored);
+  const [pendingWrites, setPendingWrites] = useState(0);
+  const pendingWritesRef = useRef(0);
+  const canReload = useCallback(
+    () =>
+      pendingWritesRef.current === 0 &&
+      (storedRef.current.status !== 'ok' || storedRef.current.saved),
+    [],
+  );
   const sync = useCallback((next: State) => {
     storedRef.current = next;
     setStored(next);
@@ -66,9 +74,20 @@ export const useTally = () => {
     });
   };
 
+  const write = async (run: WriteTransaction<string | null>) => {
+    setPendingWrites(++pendingWritesRef.current);
+    try {
+      return await withStoreLock(run);
+    } catch {
+      return copy.writeUnavailable;
+    } finally {
+      setPendingWrites(--pendingWritesRef.current);
+    }
+  };
+
   /** Applies a change on top of what other tabs saved; returns its error. */
-  const updateStore = (change: (store: TallyStore) => StoreChange) => {
-    return withStoreLock((snapshot, persist) => {
+  const updateStore = (change: (store: TallyStore) => StoreChange) =>
+    write((snapshot, persist) => {
       const local = loadStore();
       const persisted: Stored =
         snapshot && local.status === 'ok'
@@ -88,8 +107,7 @@ export const useTally = () => {
         publish(result.store, latest.base ?? latest.store),
       );
       return null;
-    }).catch(() => copy.writeUnavailable);
-  };
+    });
 
   const update = (change: (tally: Tally) => Change) => {
     const expectedActiveId =
@@ -102,7 +120,7 @@ export const useTally = () => {
   };
 
   const startOver = () =>
-    withStoreLock((_snapshot, persist) => {
+    write((_snapshot, persist) => {
       const latest = loadStore();
       if (
         latest.status === 'unreadable' &&
@@ -115,10 +133,12 @@ export const useTally = () => {
         sync(latest);
       }
       return null;
-    }).catch(() => copy.writeUnavailable);
+    });
 
   return {
     stored,
+    pendingWrites,
+    canReload,
     update,
     createMesa: (config: TallyConfig) =>
       updateStore((store) => createMesa(store, config)),
