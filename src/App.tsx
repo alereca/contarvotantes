@@ -80,7 +80,11 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     const error = update((current) => {
       const result = addEntry(current, value, entry.at);
       if ('error' in result) {
-        duplicate = current.entries.find(({ orden }) => orden === entry.orden);
+        if (/^\d+$/.test(value) && entry.orden <= current.electors) {
+          duplicate = current.entries.find(
+            ({ orden }) => orden === entry.orden,
+          );
+        }
       } else {
         page = padronPage(entry.orden, current.perPage);
       }
@@ -99,7 +103,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     );
   };
 
-  const saveConfig = (config: TallyConfig) => {
+  const saveConfig = (config: Partial<TallyConfig>) => {
     const error = update((current) => updateConfig(current, config));
     if (error === null) setShowSettings(false);
     return error;

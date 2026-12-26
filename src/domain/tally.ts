@@ -123,15 +123,29 @@ export const setElectors = (tally: Tally, text: string): Change => {
   return { tally: { ...tally, electors } };
 };
 
-export const updateConfig = (tally: Tally, config: TallyConfig): Change => {
-  const result = setElectors(tally, config.electors);
+export const updateConfig = (
+  tally: Tally,
+  config: Partial<TallyConfig>,
+): Change => {
+  const result =
+    config.electors === undefined
+      ? { tally }
+      : setElectors(tally, config.electors);
   if ('error' in result) return result;
-  const perPage = Number(config.perPage.trim());
-  if (!/^\d+$/.test(config.perPage.trim()) || perPage < 1 || perPage > 100) {
-    return { error: copy.validation.perPage };
+  let perPage = tally.perPage;
+  if (config.perPage !== undefined) {
+    const text = config.perPage.trim();
+    perPage = Number(text);
+    if (!/^\d+$/.test(text) || perPage < 1 || perPage > 100) {
+      return { error: copy.validation.perPage };
+    }
   }
   return {
-    tally: { ...result.tally, mesa: config.mesa.trim(), perPage },
+    tally: {
+      ...result.tally,
+      mesa: config.mesa?.trim() ?? tally.mesa,
+      perPage,
+    },
   };
 };
 

@@ -498,6 +498,31 @@ describe('two tabs', () => {
       a.tab.getByLabelText('Votaron 1 de 350 electores'),
     ).toBeInTheDocument();
   });
+
+  it('preserves settings another tab changed while the dialog was open', async () => {
+    const initial = emptyTally();
+    const { user } = setup();
+    await openConfig(user);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '1234',
+    );
+
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({ ...initial, electors: 200, perPage: 16 }),
+    );
+    fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(storedTally()).toEqual({
+      ...initial,
+      mesa: '1234',
+      electors: 200,
+      perPage: 16,
+    });
+    expect(turnout(0, 200)).toBeInTheDocument();
+  });
 });
 
 describe('order number range', () => {
@@ -546,6 +571,19 @@ describe('strict digits', () => {
       expect(storedIds()).toEqual([]);
     },
   );
+
+  it('does not offer to remove a registration when a decimal parses to that number', async () => {
+    localStorage.setItem('ids', '[1]');
+    const { user } = setup();
+    await addOrder(user, '1.0');
+    expect(
+      screen.getByText('Ingresá un número de orden entero.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Quitar' }),
+    ).not.toBeInTheDocument();
+    expect(storedIds()).toEqual([1]);
+  });
 
   it.each([
     ['1e2', 'Ingresá un número.'],

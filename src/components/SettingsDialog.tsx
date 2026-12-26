@@ -19,7 +19,7 @@ import ConfirmDialog from './ConfirmDialog';
 
 interface SettingsDialogProps {
   tally: Tally;
-  onSave: (config: TallyConfig) => string | null;
+  onSave: (config: Partial<TallyConfig>) => string | null;
   onClose: () => void;
   onNewDay: () => void;
 }
@@ -30,7 +30,8 @@ export default function SettingsDialog({
   onClose,
   onNewDay,
 }: SettingsDialogProps) {
-  const [config, setConfig] = useState(() => getConfig(tally));
+  const [initialConfig] = useState(() => getConfig(tally));
+  const [config, setConfig] = useState(initialConfig);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const heading = useId();
@@ -43,7 +44,13 @@ export default function SettingsDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setError(onSave(config));
+    const changes: Partial<TallyConfig> = {};
+    for (const field of ['mesa', 'electors', 'perPage'] as const) {
+      if (config[field] !== initialConfig[field])
+        changes[field] = config[field];
+    }
+    if (Object.keys(changes).length === 0) onClose();
+    else setError(onSave(changes));
   };
 
   return (

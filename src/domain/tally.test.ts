@@ -80,6 +80,14 @@ describe('adding a number', () => {
 describe('updateConfig', () => {
   const config = { mesa: ' 1234 ', electors: ' 200 ', perPage: ' 16 ' };
 
+  it('preserves current settings omitted from a partial edit', () => {
+    const initial = { ...tally([200], 250), mesa: '1234', perPage: 16 };
+    expect(updateConfig(initial, { mesa: '' })).toEqual({
+      tally: { ...initial, mesa: '' },
+    });
+    expect(updateConfig(initial, {})).toEqual({ tally: initial });
+  });
+
   it('trims the mesa, updates all settings, and preserves existing entries', () => {
     const initial = tally([200, 100]);
     expect(updateConfig(initial, config)).toEqual({
