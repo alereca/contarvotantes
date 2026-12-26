@@ -51,6 +51,7 @@ export default function PadronView({
   const dark = theme.palette.mode === 'dark';
   const heading = useId();
   const section = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const selectedCell = useRef<HTMLButtonElement>(null);
 
   const [page, setPage] = useState(() =>
@@ -211,6 +212,7 @@ export default function PadronView({
         <TextField
           fullWidth
           size="small"
+          inputRef={searchInput}
           label={copy.padronSearchLabel}
           placeholder={copy.padronSearchPlaceholder}
           value={search}
@@ -245,7 +247,10 @@ export default function PadronView({
                   size="small"
                   edge="end"
                   aria-label={copy.clearSearch}
-                  onClick={() => handleSearchChange('')}
+                  onClick={() => {
+                    handleSearchChange('');
+                    searchInput.current?.focus();
+                  }}
                   sx={{ minHeight: 36, minWidth: 36 }}
                 >
                   <ClearIcon fontSize="small" />

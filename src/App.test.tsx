@@ -1067,6 +1067,19 @@ describe('interactive padrón grid', () => {
       within(padron).getByRole('heading', { name: 'Pág. 2 de 11' }),
     ).toBeInTheDocument();
 
+    await user.click(
+      within(padron).getByRole('button', { name: 'Limpiar búsqueda' }),
+    );
+    expect(search).toHaveFocus();
+    await user.keyboard('42{Enter}');
+    expect(storedIds()).toEqual([100]);
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
+    expect(
+      within(padron).getByRole('button', {
+        name: 'N° 42, sin votar. Registrar',
+      }),
+    ).toHaveFocus();
+
     await addOrder(user, '100');
     await user.click(screen.getByRole('button', { name: 'Ver' }));
 
