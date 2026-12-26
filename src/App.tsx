@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import DialpadIcon from '@mui/icons-material/Dialpad';
 import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
@@ -12,6 +13,8 @@ import {
   BottomNavigation,
   BottomNavigationAction,
   Box,
+  Button,
+  Chip,
   Container,
   CssBaseline,
   IconButton,
@@ -24,6 +27,7 @@ import {
   useTheme,
   type PaletteMode,
 } from '@mui/material';
+import { useRegisterSW } from 'virtual:pwa-register/react';
 import CargarView, { type Registration } from './components/CargarView';
 import ConfirmDialog from './components/ConfirmDialog';
 import PadronView from './components/PadronView';
@@ -41,7 +45,9 @@ import {
   type TallyConfig,
 } from './domain/tally';
 import { createAppTheme, DARK_MODE_QUERY, THEME_KEY } from './theme';
+import { useOnlineStatus } from './useOnlineStatus';
 import { useTally } from './useTally';
+import { useWakeLock } from './useWakeLock';
 
 const navigation = [
   { value: 'cargar', label: copy.cargar, Icon: DialpadIcon },
@@ -61,6 +67,16 @@ const getPreference = (): PaletteMode | null => {
 
 function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const { stored, update, startOver } = useTally();
+  const online = useOnlineStatus();
+  const wakeLock = useWakeLock();
+  const reloadApproved = useRef(false);
+  const {
+    needRefresh: [needRefresh, setNeedRefresh],
+    updateServiceWorker,
+  } = useRegisterSW({
+    // A worker activated by another tab must not interrupt entry here.
+    onNeedReload() {},
+  });
   const [view, setView] = useState<View>('cargar');
   const [showSettings, setShowSettings] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<number | null>(null);
@@ -72,6 +88,20 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
   const dark = theme.palette.mode === 'dark';
   const tally = stored.status === 'ok' ? stored.tally : null;
+  const hasUnsavedChanges = stored.status === 'ok' && !stored.saved;
+
+  useLayoutEffect(() => {
+    if (hasUnsavedChanges) reloadApproved.current = false;
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    const serviceWorker = navigator.serviceWorker;
+    const reload = () => {
+      if (reloadApproved.current) window.location.reload();
+    };
+    serviceWorker?.addEventListener('controllerchange', reload);
+    return () => serviceWorker?.removeEventListener('controllerchange', reload);
+  }, []);
 
   const register = (value: string): Registration => {
     const entry = { orden: Number(value), at: Date.now() };
@@ -129,6 +159,36 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     document.documentElement.scrollTop = 0;
   };
 
+  const acceptUpdate = async () => {
+    if (hasUnsavedChanges) return;
+    reloadApproved.current = true;
+    const registration = await navigator.serviceWorker
+      ?.getRegistration()
+      .catch(() => undefined);
+    if (!reloadApproved.current) return;
+    if (registration && !registration.waiting) window.location.reload();
+    else await updateServiceWorker(true);
+  };
+
+  const updateBanner = needRefresh && !hasUnsavedChanges && (
+    <Alert
+      severity="info"
+      onClose={() => setNeedRefresh(false)}
+      closeText={copy.dismissUpdate}
+      sx={{ mb: 2 }}
+    >
+      {copy.updateAvailable}{' '}
+      <Button
+        color="inherit"
+        size="small"
+        onClick={() => void acceptUpdate()}
+        sx={{ minHeight: 32 }}
+      >
+        {copy.update}
+      </Button>
+    </Alert>
+  );
+
   return (
     <>
       <AppBar
@@ -160,25 +220,48 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
             >
               <HowToVoteIcon fontSize="small" />
             </Box>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              {tally?.mesa && (
+            <Stack
+              direction="row"
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                columnGap: 1,
+                rowGap: 0.25,
+              }}
+            >
+              <Box sx={{ minWidth: 0 }}>
+                {tally?.mesa && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'block', lineHeight: 1.2, fontWeight: 600 }}
+                  >
+                    {copy.appName}
+                  </Typography>
+                )}
                 <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: 'block', lineHeight: 1.2, fontWeight: 600 }}
+                  variant="h1"
+                  component="h1"
+                  className="tabular-nums"
+                  noWrap
                 >
-                  {copy.appName}
+                  {tally?.mesa ? copy.mesa(tally.mesa) : copy.appName}
                 </Typography>
+              </Box>
+              {!online && (
+                <Chip
+                  icon={<CloudOffOutlinedIcon />}
+                  label={copy.offline}
+                  role="status"
+                  size="small"
+                  variant="outlined"
+                  sx={{ color: 'text.secondary', borderColor: 'divider' }}
+                />
               )}
-              <Typography
-                variant="h1"
-                component="h1"
-                className="tabular-nums"
-                noWrap
-              >
-                {tally?.mesa ? copy.mesa(tally.mesa) : copy.appName}
-              </Typography>
-            </Box>
+            </Stack>
             <Stack direction="row" sx={{ color: 'text.secondary' }}>
               <IconButton
                 color="inherit"
@@ -205,7 +288,11 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
         </Container>
       </AppBar>
       {stored.status === 'unreadable' ? (
-        <RecoveryScreen raw={stored.raw} onStartOver={startOver} />
+        <RecoveryScreen
+          raw={stored.raw}
+          onStartOver={startOver}
+          updateBanner={updateBanner}
+        />
       ) : (
         <Container
           component="main"
@@ -216,7 +303,8 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
             pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 4 },
           }}
         >
-          {!stored.saved && (
+          {updateBanner}
+          {hasUnsavedChanges && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               {copy.savingError}
             </Alert>
@@ -307,6 +395,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
           {showSettings && (
             <SettingsDialog
               tally={stored.tally}
+              wakeLock={wakeLock}
               onSave={saveConfig}
               onClose={() => setShowSettings(false)}
               onNewDay={newDay}

@@ -9,7 +9,10 @@ import {
   DialogContentText,
   DialogTitle,
   Divider,
+  FormControlLabel,
+  FormHelperText,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from '@mui/material';
@@ -22,6 +25,11 @@ interface SettingsDialogProps {
   onSave: (config: Partial<TallyConfig>) => string | null;
   onClose: () => void;
   onNewDay: () => void;
+  wakeLock: {
+    enabled: boolean;
+    supported: boolean;
+    setPreference: (enabled: boolean) => void;
+  };
 }
 
 export default function SettingsDialog({
@@ -29,6 +37,7 @@ export default function SettingsDialog({
   onSave,
   onClose,
   onNewDay,
+  wakeLock,
 }: SettingsDialogProps) {
   const [initialConfig] = useState(() => getConfig(tally));
   const [config, setConfig] = useState(initialConfig);
@@ -36,6 +45,7 @@ export default function SettingsDialog({
   const [confirming, setConfirming] = useState(false);
   const heading = useId();
   const description = useId();
+  const wakeLockHint = useId();
 
   const set = (field: keyof TallyConfig, value: string) => {
     setConfig((current) => ({ ...current, [field]: value }));
@@ -109,6 +119,28 @@ export default function SettingsDialog({
             />
             {error && <Alert severity="warning">{error}</Alert>}
           </Stack>
+          <Divider sx={{ my: 2 }} />
+          <Box>
+            <FormControlLabel
+              label={copy.wakeLock}
+              control={
+                <Switch
+                  checked={wakeLock.supported && wakeLock.enabled}
+                  disabled={!wakeLock.supported}
+                  onChange={(_, enabled) => wakeLock.setPreference(enabled)}
+                  inputProps={{
+                    role: 'switch',
+                    'aria-describedby': wakeLockHint,
+                  }}
+                />
+              }
+            />
+            <FormHelperText id={wakeLockHint}>
+              {wakeLock.supported
+                ? copy.wakeLockHint
+                : copy.wakeLockUnsupported}
+            </FormHelperText>
+          </Box>
           <Divider sx={{ my: 2 }} />
           <Box>
             <Typography variant="body2" color="text.secondary">
