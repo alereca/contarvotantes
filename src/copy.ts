@@ -30,7 +30,6 @@ export const copy = {
   orderBadge: (orden: number) => `N° ${orden}`,
   pagePreview: (page: number) => `Padrón: pág. ${page}`,
   pageHint: 'Acá vas a ver la página del padrón.',
-  page: (page: number) => `Página ${page}`,
   shortPage: (page: number) => `pág. ${page}`,
   eraseDigit: 'Borrar dígito',
   register: 'Registrar',
