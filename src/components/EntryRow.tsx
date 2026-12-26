@@ -5,7 +5,7 @@ import { type Entry } from '../domain/tally';
 
 interface EntryRowProps {
   entry: Entry;
-  page?: number;
+  page: number;
   onRemove: (orden: number) => void;
 }
 
@@ -39,11 +39,9 @@ export default function EntryRow({ entry, page, onRemove }: EntryRowProps) {
           color: 'text.secondary',
         }}
       >
-        {page !== undefined && (
-          <Typography variant="body2" className="tabular-nums">
-            {copy.shortPage(page)}
-          </Typography>
-        )}
+        <Typography variant="body2" className="tabular-nums">
+          {copy.shortPage(page)}
+        </Typography>
         {entry.at !== undefined && (
           <Typography variant="body2" component="time" className="tabular-nums">
             {copy.time(entry.at)}
