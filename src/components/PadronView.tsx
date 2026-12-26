@@ -455,6 +455,14 @@ export default function PadronView({
                 <Box key={orden} component="li">
                   <ButtonBase
                     ref={highlighted ? selectedCell : undefined}
+                    onKeyDown={(event) => {
+                      if (
+                        event.repeat &&
+                        (event.key === 'Enter' || event.key === ' ')
+                      ) {
+                        event.preventDefault();
+                      }
+                    }}
                     onClick={(event) =>
                       handleCellClick(orden, event.currentTarget)
                     }

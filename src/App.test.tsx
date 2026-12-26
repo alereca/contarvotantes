@@ -1367,6 +1367,25 @@ describe('interactive padrón grid', () => {
     expect(screen.getByRole('button', { name: 'Votaron (0)' })).toHaveFocus();
   });
 
+  it('suppresses repeated activation on the next focused padrón cell', async () => {
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    await user.click(screen.getByRole('button', { name: 'Faltan (350)' }));
+    screen.getByRole('button', { name: 'N° 3, sin votar. Registrar' }).focus();
+    await user.keyboard('{Enter}');
+
+    const next = screen.getByRole('button', {
+      name: 'N° 4, sin votar. Registrar',
+    });
+    expect(next).toHaveFocus();
+    expect(fireEvent.keyDown(next, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(next, { key: ' ', repeat: true })).toBe(false);
+    expect(storedIds()).toEqual([3]);
+
+    await user.keyboard('{Enter}');
+    expect(storedIds()).toEqual([4, 3]);
+  });
+
   it('registers a missing voter from a cell and supports Undo', async () => {
     const { user } = setup();
     await choose(user, 'Padrón');
