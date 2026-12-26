@@ -1,67 +1,46 @@
-import React from 'react';
+import { useState } from 'react';
 import TextField from '@mui/material/TextField';
 import Box from '@mui/material/Box';
 import Send from '@mui/icons-material/Send';
 import { IconButton } from '@mui/material';
-import { Formik, Form, Field } from 'formik';
-import * as Yup from 'yup';
 
 interface InputFormProps {
-  ids: number[];
-  onAddId: (id: number) => void;
+  /** Returns why the number was rejected, or null once it is recorded. */
+  onAdd: (orden: string) => string | null;
 }
 
-const InputForm: React.FC<InputFormProps> = ({ onAddId, ids }) => {
-  const handleAddId = (id: number) => {
-    onAddId(id);
+const InputForm: React.FC<InputFormProps> = ({ onAdd }) => {
+  const [orden, setOrden] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!orden.trim()) return;
+    const rejection = onAdd(orden);
+    setError(rejection);
+    if (rejection === null) setOrden('');
   };
 
-  const validationSchema = Yup.object({
-    id: Yup.number()
-      .typeError('Debe ingresar un número')
-      .integer('El número debe ser entero')
-      .min(1, 'El número debe ser al menos 1')
-      .max(350, 'El número no debe ser mayor que 350')
-      .test(
-        'unique',
-        'Este número de orden ya fue ingresado, busque en la lista y borre el anterior o revise que sucedio',
-        function (value) {
-          return value ? !ids.includes(value) : true;
-        },
-      ),
-  });
-
   return (
-    <Formik
-      initialValues={{ id: '' }}
-      validationSchema={validationSchema}
-      onSubmit={(values, { setSubmitting }) => {
-        console.log(values);
-        if (values.id !== '') {
-          handleAddId(Number(values.id));
-          values.id = '';
-        }
-        setSubmitting(false);
-      }}
-    >
-      {({ errors, touched, isSubmitting }) => (
-        <Form>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, p: 2 }}>
-            <Field
-              name="id"
-              as={TextField}
-              label="Ingrese número de orden"
-              error={touched.id && Boolean(errors.id)}
-              helperText={touched.id && errors.id}
-              sx={{ flexGrow: 1 }}
-            />
-            <IconButton type="submit" disabled={isSubmitting} sx={{ ml: 1 }}>
-              <Send />
-            </IconButton>
-          </Box>
-        </Form>
-      )}
-    </Formik>
+    <form onSubmit={handleSubmit}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, p: 2 }}>
+        <TextField
+          name="id"
+          label="Ingrese número de orden"
+          value={orden}
+          onChange={(event) => {
+            setOrden(event.target.value);
+            setError(null);
+          }}
+          error={error !== null}
+          helperText={error}
+          sx={{ flexGrow: 1 }}
+        />
+        <IconButton type="submit" sx={{ ml: 1 }}>
+          <Send />
+        </IconButton>
+      </Box>
+    </form>
   );
 };
 
