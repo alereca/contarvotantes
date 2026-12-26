@@ -340,8 +340,11 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                 )}
                 {(desktop || view === 'padron') && (
                   <PadronView
+                    key={day}
                     tally={stored.tally}
                     focusRequest={focusRequest}
+                    onRegister={register}
+                    onUndo={removeExact}
                     onRemove={setRemoveTarget}
                   />
                 )}

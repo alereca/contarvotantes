@@ -46,6 +46,22 @@ export const highestOrden = (entries: Entry[]) =>
 export const padronPage = (orden: number, perPage: number) =>
   Math.ceil(orden / perPage);
 
+export const padronPageCount = (electors: number, perPage: number) =>
+  Math.max(1, Math.ceil(electors / perPage));
+
+export const padronPageRange = (
+  page: number,
+  electors: number,
+  perPage: number,
+) => {
+  const safePage = Math.min(
+    Math.max(1, page),
+    padronPageCount(electors, perPage),
+  );
+  const start = (safePage - 1) * perPage + 1;
+  return { start, end: Math.min(safePage * perPage, electors) };
+};
+
 export const turnoutPercentage = ({ entries, electors }: Tally) =>
   Math.floor((entries.length / electors) * 100);
 
