@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   addEntry,
+  createMesa,
+  deleteMesa,
   emptyTally,
+  getActiveMesa,
+  mergeStore,
   mergeTally,
   padronPageCount,
   padronPageRange,
+  selectMesa,
+  singleMesaStore,
+  updateActiveTally,
   updateConfig,
   type Tally,
+  type TallyStore,
 } from './tally';
 
 const tally = (ordenes: number[], electors = 350): Tally => ({
@@ -16,6 +24,16 @@ const tally = (ordenes: number[], electors = 350): Tally => ({
 });
 
 describe('mergeTally', () => {
+  it('preserves an earlier handover timestamp while merging other tab entries', () => {
+    const base = tally([2]);
+    const mine = { ...base, entries: [{ orden: 2, at: 1 }] };
+    const theirs = tally([3, 2]);
+    expect(mergeTally(base, mine, theirs).entries).toEqual([
+      { orden: 3, at: 3 },
+      { orden: 2, at: 1 },
+    ]);
+  });
+
   it('keeps both sides’ additions, newest first', () => {
     expect(mergeTally(tally([1]), tally([4, 2, 1]), tally([3, 1]))).toEqual(
       tally([4, 3, 2, 1]),
@@ -60,6 +78,82 @@ describe('mergeTally', () => {
       mesa: '1234',
       perPage: 16,
     });
+  });
+});
+
+describe('mesa store operations', () => {
+  const config = { mesa: '42', electors: '200', perPage: '16' };
+  const start = singleMesaStore(tally([3]));
+
+  it('creates, switches, edits, and deletes mesas without mixing data', () => {
+    const created = createMesa(start, config);
+    if ('error' in created) throw new Error(created.error);
+    const { store } = created;
+    expect(getActiveMesa(store).tally).toEqual({
+      ...emptyTally(),
+      mesa: '42',
+      electors: 200,
+      perPage: 16,
+    });
+    expect(store.activeId).not.toBe(start.activeId);
+    const edited = updateActiveTally(store, (current) =>
+      addEntry(current, '7', 10),
+    );
+    if ('error' in edited) throw new Error(edited.error);
+    expect(getActiveMesa(edited.store).tally.entries).toEqual([
+      { orden: 7, at: 10 },
+    ]);
+    expect(selectMesa(edited.store, start.activeId)).toEqual({
+      store: { ...edited.store, activeId: start.activeId },
+    });
+    expect(deleteMesa(edited.store, store.activeId)).toEqual({ store: start });
+  });
+
+  it('rejects invalid configs and selections, and keeps at least one mesa', () => {
+    expect(createMesa(start, { ...config, electors: '0' })).toHaveProperty(
+      'error',
+    );
+    expect(selectMesa(start, 'missing')).toHaveProperty('error');
+    expect(deleteMesa(start, start.activeId)).toHaveProperty('error');
+    expect(
+      updateActiveTally(start, (current) => addEntry(current, '0', 10)),
+    ).toHaveProperty('error');
+    expect(getActiveMesa(start).tally.entries).toEqual(tally([3]).entries);
+  });
+});
+
+describe('mergeStore', () => {
+  const mesa = (id: string, ordenes: number[]) => ({
+    id,
+    tally: tally(ordenes),
+  });
+  const store = (
+    activeId: string,
+    ...mesas: TallyStore['mesas']
+  ): TallyStore => ({ version: 2, activeId, mesas });
+  const a = mesa('a', [1]);
+  const b = mesa('b', []);
+  const base = store('a', a, b);
+
+  it('merges votes for the same mesa and preserves mesas added in either tab', () => {
+    const mine = store('c', mesa('a', [3, 1]), b, mesa('c', [5]));
+    const theirs = store('d', mesa('a', [4, 1]), b, mesa('d', [7]));
+    expect(mergeStore(base, mine, theirs)).toEqual(
+      store('c', mesa('a', [4, 3, 1]), b, mesa('d', [7]), mesa('c', [5])),
+    );
+  });
+
+  it('respects deletions in either tab and falls back from a deleted active mesa', () => {
+    const c = mesa('c', []);
+    expect(mergeStore(base, store('a', a), store('c', b, c))).toEqual(
+      store('c', c),
+    );
+  });
+
+  it('retains a mesa when deletions in the two tabs would leave none', () => {
+    expect(mergeStore(base, store('a', a), store('b', b))).toEqual(
+      store('b', b),
+    );
   });
 });
 

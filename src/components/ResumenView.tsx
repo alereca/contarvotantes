@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from 'react';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined';
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import {
   Alert,
   Box,
@@ -14,6 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import { copy } from '../copy';
+import { encodeHandoverCode } from '../domain/handover';
 import {
   buildCsvExport,
   buildJsonBackup,
@@ -36,10 +39,19 @@ function downloadFile(content: string, type: string, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function ResumenView({ tally }: { tally: Tally }) {
+export default function ResumenView({
+  tally,
+  onImport,
+}: {
+  tally: Tally;
+  onImport: () => void;
+}) {
   const heading = useId();
   const [now, setNow] = useState(() => new Date());
-  const [notice, setNotice] = useState<'copied' | 'error' | null>(null);
+  const [notice, setNotice] = useState<{
+    message: string;
+    severity: 'success' | 'error';
+  } | null>(null);
   useEffect(() => {
     const refresh = () => setNow(new Date());
     const frame = window.requestAnimationFrame(refresh);
@@ -72,11 +84,15 @@ export default function ResumenView({ tally }: { tally: Tally }) {
           return;
       }
     }
+    await copyText(text, copy.summaryCopied, copy.summaryCopyError);
+  };
+
+  const copyText = async (text: string, success: string, error: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setNotice('copied');
+      setNotice({ message: success, severity: 'success' });
     } catch {
-      setNotice('error');
+      setNotice({ message: error, severity: 'error' });
     }
   };
 
@@ -335,6 +351,30 @@ export default function ResumenView({ tally }: { tally: Tally }) {
         </Typography>
         <Stack direction="row" flexWrap="wrap" useFlexGap gap={0.75}>
           <Button
+            size="small"
+            variant="outlined"
+            startIcon={<ContentCopyOutlinedIcon />}
+            onClick={() =>
+              void copyText(
+                encodeHandoverCode(tally),
+                copy.handover.copied,
+                copy.handover.copyError,
+              )
+            }
+          >
+            {copy.handover.copy}
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<UploadFileOutlinedIcon />}
+            onClick={onImport}
+          >
+            {copy.handover.open}
+          </Button>
+        </Stack>
+        <Stack direction="row" flexWrap="wrap" useFlexGap gap={0.75}>
+          <Button
             variant="outlined"
             size="small"
             startIcon={<DownloadOutlinedIcon />}
@@ -369,11 +409,8 @@ export default function ResumenView({ tally }: { tally: Tally }) {
           bottom: { xs: 'calc(72px + env(safe-area-inset-bottom))', md: 24 },
         }}
       >
-        <Alert
-          severity={notice === 'error' ? 'error' : 'success'}
-          variant="filled"
-        >
-          {notice === 'error' ? copy.summaryCopyError : copy.summaryCopied}
+        <Alert severity={notice?.severity ?? 'success'} variant="filled">
+          {notice?.message}
         </Alert>
       </Snackbar>
     </Paper>

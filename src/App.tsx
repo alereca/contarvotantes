@@ -3,6 +3,7 @@ import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import DialpadIcon from '@mui/icons-material/Dialpad';
 import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import NightsStayOutlinedIcon from '@mui/icons-material/NightsStayOutlined';
@@ -18,6 +19,7 @@ import {
   Container,
   CssBaseline,
   IconButton,
+  Snackbar,
   Stack,
   ThemeProvider,
   Toolbar,
@@ -30,6 +32,8 @@ import {
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import CargarView, { type Registration } from './components/CargarView';
 import ConfirmDialog from './components/ConfirmDialog';
+import HandoverDialog from './components/HandoverDialog';
+import MesasDialog from './components/MesasDialog';
 import PadronView from './components/PadronView';
 import RecoveryScreen from './components/RecoveryScreen';
 import ResumenView from './components/ResumenView';
@@ -37,11 +41,14 @@ import SettingsDialog from './components/SettingsDialog';
 import { copy } from './copy';
 import {
   addEntry,
+  getActiveMesa,
   padronPage,
   removeEntry,
   startNewDay,
   updateConfig,
   type Entry,
+  type Mesa,
+  type Tally,
   type TallyConfig,
 } from './domain/tally';
 import { createAppTheme, DARK_MODE_QUERY, THEME_KEY } from './theme';
@@ -66,7 +73,15 @@ const getPreference = (): PaletteMode | null => {
 };
 
 function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
-  const { stored, update, startOver } = useTally();
+  const {
+    stored,
+    update,
+    startOver,
+    selectMesa,
+    createMesa,
+    deleteMesa,
+    mergeActiveTally,
+  } = useTally();
   const online = useOnlineStatus();
   const wakeLock = useWakeLock();
   const reloadApproved = useRef(false);
@@ -79,15 +94,35 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   });
   const [view, setView] = useState<View>('cargar');
   const [showSettings, setShowSettings] = useState(false);
+  const [showMesas, setShowMesas] = useState<'manage' | 'add' | null>(null);
+  const [showHandover, setShowHandover] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Mesa | null>(null);
   const [removeTarget, setRemoveTarget] = useState<number | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ orden: number } | null>(
     null,
   );
+  const [notice, setNotice] = useState<{
+    message: string;
+    severity: 'success' | 'error';
+  } | null>(null);
   const [day, setDay] = useState(0);
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
   const dark = theme.palette.mode === 'dark';
-  const tally = stored.status === 'ok' ? stored.tally : null;
+  const store = stored.status === 'ok' ? stored.store : null;
+  const activeMesa = store ? getActiveMesa(store) : null;
+  const tally = activeMesa?.tally;
+  const activeId = activeMesa?.id;
+  const multipleMesas = (store?.mesas.length ?? 0) > 1;
+  const mesaName = tally?.mesa ? copy.mesa(tally.mesa) : copy.mesas.unnamed;
+  const [previousActiveId, setPreviousActiveId] = useState(activeId);
+  if (activeId !== previousActiveId) {
+    setPreviousActiveId(activeId);
+    setShowSettings(false);
+    setShowHandover(false);
+    setRemoveTarget(null);
+    setFocusRequest(null);
+  }
   const hasUnsavedChanges = stored.status === 'ok' && !stored.saved;
 
   useLayoutEffect(() => {
@@ -150,6 +185,34 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const viewOrder = (orden: number) => {
     setFocusRequest({ orden });
     if (!desktop) setView('padron');
+  };
+
+  const closeMesas = () => setShowMesas(null);
+
+  const changeMesa = (change: () => string | null) => {
+    const error = change();
+    if (error === null) {
+      closeMesas();
+      setFocusRequest(null);
+    }
+    return error;
+  };
+
+  const confirmMesaDeletion = () => {
+    if (!deleteTarget) return;
+    const error = deleteMesa(deleteTarget.id);
+    if (error) setNotice({ message: error, severity: 'error' });
+    setDeleteTarget(null);
+    setFocusRequest(null);
+  };
+
+  const mergeHandover = (incoming: Tally) => {
+    const error = mergeActiveTally(incoming);
+    if (error === null) {
+      setShowHandover(false);
+      setNotice({ message: copy.handover.done, severity: 'success' });
+    }
+    return error;
   };
 
   const changeView = (next: View) => {
@@ -234,8 +297,8 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                 rowGap: 0.25,
               }}
             >
-              <Box sx={{ minWidth: 0 }}>
-                {tally?.mesa && (
+              <Box sx={{ minWidth: 0, maxWidth: '100%' }}>
+                {(tally?.mesa || multipleMesas) && (
                   <Typography
                     variant="caption"
                     color="text.secondary"
@@ -244,14 +307,43 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                     {copy.appName}
                   </Typography>
                 )}
-                <Typography
-                  variant="h1"
-                  component="h1"
-                  className="tabular-nums"
-                  noWrap
-                >
-                  {tally?.mesa ? copy.mesa(tally.mesa) : copy.appName}
-                </Typography>
+                {multipleMesas ? (
+                  <Typography variant="h1" component="h1">
+                    <Button
+                      color="inherit"
+                      aria-label={copy.mesas.switcher(mesaName)}
+                      aria-haspopup="dialog"
+                      endIcon={<KeyboardArrowDownIcon />}
+                      onClick={() => setShowMesas('manage')}
+                      sx={{
+                        p: 0,
+                        minWidth: 0,
+                        minHeight: 32,
+                        maxWidth: '100%',
+                        font: 'inherit',
+                        letterSpacing: 'inherit',
+                      }}
+                    >
+                      <Typography
+                        component="span"
+                        className="tabular-nums"
+                        noWrap
+                        sx={{ font: 'inherit', letterSpacing: 'inherit' }}
+                      >
+                        {mesaName}
+                      </Typography>
+                    </Button>
+                  </Typography>
+                ) : (
+                  <Typography
+                    variant="h1"
+                    component="h1"
+                    className="tabular-nums"
+                    noWrap
+                  >
+                    {tally?.mesa ? mesaName : copy.appName}
+                  </Typography>
+                )}
               </Box>
               {!online && (
                 <Chip
@@ -276,7 +368,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                   <NightsStayOutlinedIcon fontSize="small" />
                 )}
               </IconButton>
-              {tally && (
+              {activeMesa && (
                 <IconButton
                   color="inherit"
                   aria-label={copy.settings}
@@ -295,7 +387,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
           onStartOver={startOver}
           updateBanner={updateBanner}
         />
-      ) : (
+      ) : activeMesa && store ? (
         <Container
           component="main"
           className="print-summary-container"
@@ -323,11 +415,14 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
           >
             <Box className="no-print" hidden={!desktop && view !== 'cargar'}>
               <CargarView
-                key={day}
-                tally={stored.tally}
+                key={`${activeMesa.id}-${day}`}
+                tally={activeMesa.tally}
                 keyboardEnabled={
                   (desktop || view === 'cargar') &&
                   !showSettings &&
+                  !showMesas &&
+                  !showHandover &&
+                  deleteTarget === null &&
                   removeTarget === null
                 }
                 onRegister={register}
@@ -340,13 +435,17 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
             {(desktop || view !== 'cargar') && (
               <Stack spacing={2}>
                 {(desktop || view === 'resumen') && (
-                  <ResumenView tally={stored.tally} />
+                  <ResumenView
+                    key={activeMesa.id}
+                    tally={activeMesa.tally}
+                    onImport={() => setShowHandover(true)}
+                  />
                 )}
                 {(desktop || view === 'padron') && (
                   <Box className="no-print">
                     <PadronView
-                      key={day}
-                      tally={stored.tally}
+                      key={`${activeMesa.id}-${day}`}
+                      tally={activeMesa.tally}
                       focusRequest={focusRequest}
                       onRegister={register}
                       onUndo={removeExact}
@@ -404,13 +503,57 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
           )}
           {showSettings && (
             <SettingsDialog
-              tally={stored.tally}
+              key={activeMesa.id}
+              tally={activeMesa.tally}
               wakeLock={wakeLock}
               onSave={saveConfig}
               onClose={() => setShowSettings(false)}
               onNewDay={newDay}
+              multipleMesas={multipleMesas}
+              onOpenMesas={() => {
+                setShowSettings(false);
+                setShowMesas(multipleMesas ? 'manage' : 'add');
+              }}
+              onDeleteMesa={() => {
+                setShowSettings(false);
+                setDeleteTarget(activeMesa);
+              }}
             />
           )}
+          {showMesas && (
+            <MesasDialog
+              store={store}
+              adding={showMesas === 'add'}
+              onClose={closeMesas}
+              onSelect={(id) => changeMesa(() => selectMesa(id))}
+              onCreate={(config) => changeMesa(() => createMesa(config))}
+              onDelete={setDeleteTarget}
+            />
+          )}
+          {showHandover && (
+            <HandoverDialog
+              key={activeMesa.id}
+              tally={activeMesa.tally}
+              onClose={() => setShowHandover(false)}
+              onMerge={mergeHandover}
+            />
+          )}
+          <ConfirmDialog
+            open={deleteTarget !== null}
+            title={copy.mesas.deleteTitle}
+            message={
+              deleteTarget
+                ? copy.mesas.deleteMessage(
+                    deleteTarget.tally.mesa
+                      ? copy.mesa(deleteTarget.tally.mesa)
+                      : copy.mesas.unnamed,
+                  )
+                : ''
+            }
+            confirmLabel={copy.mesas.deleteTitle}
+            onConfirm={confirmMesaDeletion}
+            onCancel={() => setDeleteTarget(null)}
+          />
           <ConfirmDialog
             open={removeTarget !== null}
             title={copy.removeTitle}
@@ -425,8 +568,24 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
             }}
             onCancel={() => setRemoveTarget(null)}
           />
+          <Snackbar
+            className="no-print"
+            open={notice !== null}
+            autoHideDuration={5000}
+            onClose={() => setNotice(null)}
+            sx={{
+              bottom: {
+                xs: 'calc(72px + env(safe-area-inset-bottom))',
+                md: 24,
+              },
+            }}
+          >
+            <Alert severity={notice?.severity ?? 'success'} variant="filled">
+              {notice?.message}
+            </Alert>
+          </Snackbar>
         </Container>
-      )}
+      ) : null}
     </>
   );
 }

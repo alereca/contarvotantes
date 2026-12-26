@@ -25,6 +25,9 @@ interface SettingsDialogProps {
   onSave: (config: Partial<TallyConfig>) => string | null;
   onClose: () => void;
   onNewDay: () => void;
+  multipleMesas: boolean;
+  onOpenMesas: () => void;
+  onDeleteMesa: () => void;
   wakeLock: {
     enabled: boolean;
     supported: boolean;
@@ -37,6 +40,9 @@ export default function SettingsDialog({
   onSave,
   onClose,
   onNewDay,
+  multipleMesas,
+  onOpenMesas,
+  onDeleteMesa,
   wakeLock,
 }: SettingsDialogProps) {
   const [initialConfig] = useState(() => getConfig(tally));
@@ -65,6 +71,7 @@ export default function SettingsDialog({
   return (
     <>
       <Dialog
+        className="no-print"
         open
         fullWidth
         maxWidth="xs"
@@ -118,6 +125,20 @@ export default function SettingsDialog({
               onChange={(event) => set('perPage', event.target.value)}
             />
             {error && <Alert severity="warning">{error}</Alert>}
+          </Stack>
+          <Divider sx={{ my: 2 }} />
+          <Typography variant="h3" component="h3" sx={{ mb: 1 }}>
+            {copy.mesas.title}
+          </Typography>
+          <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
+            <Button type="button" variant="outlined" onClick={onOpenMesas}>
+              {multipleMesas ? copy.mesas.manage : copy.mesas.add}
+            </Button>
+            {multipleMesas && (
+              <Button type="button" color="error" onClick={onDeleteMesa}>
+                {copy.mesas.deleteActive}
+              </Button>
+            )}
           </Stack>
           <Divider sx={{ my: 2 }} />
           <Box>

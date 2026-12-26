@@ -95,6 +95,45 @@ export const copy = {
   summaryCopied: 'Resumen copiado. Pegalo en WhatsApp o donde quieras.',
   summaryCopyError: 'No se pudo copiar el resumen.',
   summaryExport: 'Respaldo y exportación',
+  mesas: {
+    title: 'Mesas',
+    unnamed: 'Mesa sin número',
+    active: 'Activa',
+    switcher: (name: string) => `Cambiar de mesa. Mesa activa: ${name}`,
+    add: '+ Agregar mesa',
+    manage: 'Administrar mesas',
+    new: 'Nueva mesa',
+    create: 'Crear mesa',
+    deleteTitle: 'Eliminar mesa',
+    deleteActive: 'Eliminar mesa activa',
+    deleteName: (name: string) => `Eliminar: ${name}`,
+    deleteMessage: (name: string) =>
+      `Se van a borrar todos los registros de esta mesa (${name}). No se puede deshacer.`,
+    unavailable: 'Esta mesa ya no está disponible.',
+    changed:
+      'La mesa activa cambió en otra pestaña. Revisá la mesa antes de continuar.',
+    last: 'No podés eliminar la única mesa.',
+  },
+  handover: {
+    copy: 'Copiar código de relevo',
+    copied: 'Código de relevo copiado. Pegalo en WhatsApp o donde quieras.',
+    copyError: 'No se pudo copiar el código de relevo.',
+    open: 'Importar / combinar',
+    hint: (name: string) =>
+      `Pegá un código de relevo o elegí un respaldo JSON para combinar los registros con esta mesa: ${name}.`,
+    input: 'Código de relevo o respaldo JSON',
+    upload: 'Elegir archivo JSON',
+    readError: 'No se pudo leer el archivo.',
+    invalid: 'No se reconoce el código de relevo o el respaldo JSON.',
+    multipleMesas:
+      'Este archivo tiene varias mesas. Importá el respaldo de una sola mesa.',
+    preview: (added: number, existing: number) =>
+      `${added} ${added === 1 ? 'nuevo votante' : 'nuevos votantes'}, ${existing} ya ${existing === 1 ? 'registrado' : 'registrados'}`,
+    mismatch: (name: string) =>
+      `El respaldo corresponde a otra mesa (${name}). Revisá que sea el archivo o código correcto antes de combinar.`,
+    confirm: 'Combinar registros',
+    done: 'Registros combinados.',
+  },
   downloadJson: 'Descargar JSON',
   downloadCsv: 'Descargar CSV',
   printSummary: 'Imprimir',
@@ -105,6 +144,7 @@ export const copy = {
   wakeLockUnsupported: 'No disponible en este navegador.',
   save: 'Guardar',
   cancel: 'Cancelar',
+  close: 'Cerrar',
   removeTitle: 'Quitar registro',
   removeMessage: (orden: number) =>
     `¿Querés quitar el número de orden ${orden} de los registros?`,

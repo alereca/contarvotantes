@@ -18,7 +18,19 @@ export interface Tally {
   entries: Entry[];
 }
 
+export interface Mesa {
+  id: string;
+  tally: Tally;
+}
+
+export interface TallyStore {
+  version: 2;
+  activeId: string;
+  mesas: Mesa[];
+}
+
 export type Change = { tally: Tally } | { error: string };
+export type StoreChange = { store: TallyStore } | { error: string };
 
 export interface TallyConfig {
   mesa: string;
@@ -39,6 +51,15 @@ export const emptyTally = (): Tally => ({
   perPage: 32,
   entries: [],
 });
+
+export const singleMesaStore = (tally = emptyTally()): TallyStore => ({
+  version: 2,
+  activeId: 'mesa-1',
+  mesas: [{ id: 'mesa-1', tally }],
+});
+
+export const getActiveMesa = (store: TallyStore): Mesa =>
+  store.mesas.find(({ id }) => id === store.activeId)!;
 
 export const highestOrden = (entries: Entry[]) =>
   entries.reduce((highest, { orden }) => Math.max(highest, orden), 0);
@@ -65,18 +86,28 @@ export const padronPageRange = (
 export const turnoutPercentage = ({ entries, electors }: Tally) =>
   Math.floor((entries.length / electors) * 100);
 
+export const earliestEntry = (a: Entry, b: Entry): Entry =>
+  b.at !== undefined && (a.at === undefined || b.at < a.at) ? b : a;
+
 /** Three-way merge: applies what `mine` changed since `base` onto `theirs`. */
 export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
-  const ordenes = ({ entries }: Tally) =>
-    new Set(entries.map((entry) => entry.orden));
-  const [before, kept, saved] = [base, mine, theirs].map(ordenes);
+  const byOrden = ({ entries }: Tally) =>
+    new Map(entries.map((entry) => [entry.orden, entry]));
+  const [before, kept, saved] = [base, mine, theirs].map(byOrden);
   const entries = [
     ...mine.entries.filter(
       ({ orden }) => !before.has(orden) && !saved.has(orden),
     ),
-    ...theirs.entries.filter(
-      ({ orden }) => !before.has(orden) || kept.has(orden),
-    ),
+    ...theirs.entries
+      .filter(({ orden }) => !before.has(orden) || kept.has(orden))
+      .map((entry) => {
+        const local = kept.get(entry.orden);
+        if (!local) return entry;
+        const previous = before.get(entry.orden);
+        if (previous && local.at === previous.at) return entry;
+        if (previous && entry.at === previous.at) return local;
+        return earliestEntry(entry, local);
+      }),
   ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const electors =
     mine.electors === base.electors ? theirs.electors : mine.electors;
@@ -87,6 +118,38 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
     electors: Math.max(electors, highestOrden(entries)),
     entries,
   };
+};
+
+export const mergeStore = (
+  base: TallyStore,
+  mine: TallyStore,
+  theirs: TallyStore,
+): TallyStore => {
+  const before = new Map(base.mesas.map((mesa) => [mesa.id, mesa.tally]));
+  const local = new Map(mine.mesas.map((mesa) => [mesa.id, mesa.tally]));
+  const saved = new Set(theirs.mesas.map(({ id }) => id));
+  const mesas = theirs.mesas.flatMap((mesa) => {
+    const previous = before.get(mesa.id);
+    const tally = local.get(mesa.id);
+    if (tally) {
+      return [
+        {
+          ...mesa,
+          tally: mergeTally(previous ?? emptyTally(), tally, mesa.tally),
+        },
+      ];
+    }
+    return previous ? [] : [mesa];
+  });
+  mesas.push(
+    ...mine.mesas.filter(({ id }) => !before.has(id) && !saved.has(id)),
+  );
+  if (!mesas.length) mesas.push(getActiveMesa(theirs));
+  const activeId =
+    [mine.activeId, theirs.activeId].find((active) =>
+      mesas.some(({ id }) => active === id),
+    ) ?? mesas[0].id;
+  return { version: 2, activeId, mesas };
 };
 
 /** Accepts plain digits only, unlike Number(), which reads '1e2' or '0x10'. */
@@ -168,3 +231,43 @@ export const updateConfig = (
 export const startNewDay = (tally: Tally): Change => ({
   tally: { ...tally, entries: [] },
 });
+
+export const createMesa = (
+  store: TallyStore,
+  config: TallyConfig,
+): StoreChange => {
+  const result = updateConfig(emptyTally(), config);
+  if ('error' in result) return result;
+  const id = crypto.randomUUID();
+  return {
+    store: {
+      ...store,
+      activeId: id,
+      mesas: [...store.mesas, { id, tally: result.tally }],
+    },
+  };
+};
+
+export const selectMesa = (store: TallyStore, id: string): StoreChange =>
+  store.mesas.some((mesa) => mesa.id === id)
+    ? { store: { ...store, activeId: id } }
+    : { error: copy.mesas.unavailable };
+
+export const deleteMesa = (store: TallyStore, id: string): StoreChange => {
+  const mesas = store.mesas.filter((mesa) => mesa.id !== id);
+  if (!mesas.length) return { error: copy.mesas.last };
+  const activeId = store.activeId === id ? mesas[0].id : store.activeId;
+  return { store: { ...store, activeId, mesas } };
+};
+
+export const updateActiveTally = (
+  store: TallyStore,
+  change: (tally: Tally) => Change,
+): StoreChange => {
+  const result = change(getActiveMesa(store).tally);
+  if ('error' in result) return result;
+  const mesas = store.mesas.map((mesa) =>
+    mesa.id === store.activeId ? { ...mesa, tally: result.tally } : mesa,
+  );
+  return { store: { ...store, mesas } };
+};

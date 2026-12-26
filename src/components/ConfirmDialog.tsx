@@ -29,6 +29,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const id = useId();
   return (
     <Dialog
+      className="no-print"
       open={open}
       onClose={onCancel}
       aria-labelledby={`${id}-title`}
