@@ -11,7 +11,13 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import App from './App';
-import { emptyTally } from './domain/tally';
+import { encodeHandoverCode, parseHandoverInput } from './domain/handover';
+import {
+  emptyTally,
+  getActiveMesa,
+  singleMesaStore,
+  type TallyStore,
+} from './domain/tally';
 import { DARK_MODE_QUERY, THEME_KEY } from './theme';
 import { WAKE_LOCK_KEY } from './useWakeLock';
 
@@ -46,8 +52,13 @@ const recentRows = () =>
     screen.getByRole('region', { name: 'Últimos registros' }),
   ).getAllByRole('listitem');
 
-const storedTally = () =>
+const storedStore = (): TallyStore | null =>
   JSON.parse(localStorage.getItem('contarvotantes') ?? 'null');
+
+const storedTally = () => {
+  const store = storedStore();
+  return store ? getActiveMesa(store).tally : null;
+};
 
 const storedIds = () =>
   (storedTally()?.entries ?? []).map(({ orden }: { orden: number }) => orden);
@@ -466,7 +477,7 @@ describe('configuring the mesa and padrón', () => {
     await saveTotal(user, '200');
 
     expect(turnout(0, 200)).toBeInTheDocument();
-    expect(storedTally().electors).toBe(200);
+    expect(storedTally()?.electors).toBe(200);
   });
 
   it.each([
@@ -518,7 +529,7 @@ describe('configuring the mesa and padrón', () => {
     expect(
       screen.getByRole('heading', { name: 'Mesa 5678' }),
     ).toBeInTheDocument();
-    expect(storedTally().perPage).toBe(16);
+    expect(storedTally()?.perPage).toBe(16);
     (document.activeElement as HTMLElement)?.blur();
     await user.keyboard('17');
     expect(screen.getByText('Padrón: pág. 2')).toBeInTheDocument();
@@ -562,8 +573,205 @@ describe('unreadable saved data', () => {
     );
 
     expect(turnout(0, 350)).toBeInTheDocument();
-    expect(storedTally().entries).toEqual([]);
+    expect(storedTally()?.entries).toEqual([]);
     expect(localStorage.getItem('ids')).toBeNull();
+  });
+});
+
+describe('multiple mesas', () => {
+  it('creates, switches, edits and confirms deletion while keeping votes separate', async () => {
+    const { user } = setup();
+    expect(
+      screen.queryByRole('button', { name: /Cambiar de mesa/ }),
+    ).toBeNull();
+    await addOrder(user, '6');
+    await openConfig(user);
+    expect(
+      screen.queryByRole('button', { name: 'Eliminar mesa activa' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: '+ Agregar mesa' }));
+    const form = screen.getByRole('dialog', { name: 'Mesas' });
+    const total = within(form).getByRole('textbox', {
+      name: 'Total de electores',
+    });
+    await user.clear(total);
+    await user.click(within(form).getByRole('button', { name: 'Crear mesa' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent(
+      'Ingresá un número.',
+    );
+    await user.type(total, '100');
+    await user.type(
+      within(form).getByRole('textbox', { name: 'Número de mesa' }),
+      '42',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Crear mesa' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(turnout(0, 100)).toBeInTheDocument();
+    await addOrder(user, '9');
+    await openConfig(user);
+    const name = screen.getByRole('textbox', { name: 'Número de mesa' });
+    await user.clear(name);
+    await user.type(name, '43');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await user.click(
+      screen.getByRole('button', { name: /Cambiar de mesa.*43/ }),
+    );
+    const mesas = screen.getByRole('dialog', { name: 'Mesas' });
+    expect(
+      within(mesas).getByText('Votaron 1 de 100 electores · 1 %'),
+    ).toBeInTheDocument();
+    await user.click(
+      within(mesas).getByRole('button', { name: /^Mesa sin número/ }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(storedIds()).toEqual([6]);
+
+    await user.click(screen.getByRole('button', { name: /Cambiar de mesa/ }));
+    await user.click(screen.getByRole('button', { name: 'Eliminar: Mesa 43' }));
+    let confirmation = screen.getByRole('dialog', { name: 'Eliminar mesa' });
+    expect(confirmation).toHaveTextContent('Mesa 43');
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Cancelar' }),
+    );
+    expect(storedStore()?.mesas).toHaveLength(2);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Eliminar mesa' }),
+      ).toBeNull(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Eliminar: Mesa 43' }));
+    confirmation = screen.getByRole('dialog', { name: 'Eliminar mesa' });
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Eliminar mesa' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Cerrar' }));
+    expect(
+      screen.queryByRole('button', { name: /Cambiar de mesa/ }),
+    ).toBeNull();
+    expect(storedIds()).toEqual([6]);
+  });
+
+  it('switches across tabs and discards pending registration and removal UI', async () => {
+    const initial = singleMesaStore({
+      ...emptyTally(),
+      entries: [{ orden: 7 }],
+    });
+    initial.mesas.push({ id: 'other', tally: { ...emptyTally(), mesa: '52' } });
+    localStorage.setItem('contarvotantes', JSON.stringify(initial));
+    const { user } = setup();
+    await user.keyboard('12');
+    await user.click(screen.getByRole('button', { name: 'Quitar N° 7' }));
+    expect(
+      screen.getByRole('dialog', { name: 'Quitar registro' }),
+    ).toBeInTheDocument();
+    for (const activeId of ['other', initial.activeId]) {
+      localStorage.setItem(
+        'contarvotantes',
+        JSON.stringify({ ...initial, activeId }),
+      );
+      fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
+    expect(storedIds()).toEqual([7]);
+  });
+});
+
+describe('device handover', () => {
+  it('previews a pasted code, warns about the mesa and only merges on confirmation', async () => {
+    const target = {
+      ...emptyTally(),
+      mesa: '42',
+      entries: [{ orden: 3, at: 20 }],
+    };
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify(singleMesaStore(target)),
+    );
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    await user.click(
+      screen.getByRole('button', { name: 'Importar / combinar' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Importar / combinar' });
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Combinar registros',
+    });
+    expect(confirm).toBeDisabled();
+    const input = within(dialog).getByRole('textbox', {
+      name: 'Código de relevo o respaldo JSON',
+    });
+    await user.type(input, 'CV1:errores');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'No se reconoce',
+    );
+    expect(confirm).toBeDisabled();
+    const code = encodeHandoverCode({
+      ...target,
+      mesa: '25',
+      entries: [
+        { orden: 3, at: 10 },
+        { orden: 4, at: 30 },
+      ],
+    });
+    await user.clear(input);
+    await user.paste(code);
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '1 nuevo votante, 1 ya registrado',
+    );
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'El respaldo corresponde a otra mesa (Mesa 25)',
+    );
+    expect(storedTally()).toEqual(target);
+    await user.click(confirm);
+    expect(
+      await screen.findByText('Registros combinados.'),
+    ).toBeInTheDocument();
+    expect(storedTally()).toEqual({
+      ...target,
+      entries: [
+        { orden: 4, at: 30 },
+        { orden: 3, at: 10 },
+      ],
+    });
+  });
+
+  it('loads a JSON file for preview and cancels without saving', async () => {
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    await user.click(
+      screen.getByRole('button', { name: 'Importar / combinar' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Importar / combinar' });
+    const file = new File(
+      [JSON.stringify({ ...emptyTally(), entries: [{ orden: 6 }] })],
+      'respaldo.json',
+      { type: 'application/json' },
+    );
+    await user.upload(
+      within(dialog).getByLabelText('Elegir archivo JSON'),
+      file,
+    );
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
+      '1 nuevo votante, 0 ya registrados',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(storedStore()).toBeNull();
+  });
+
+  it('copies a usable code for the active mesa', async () => {
+    const { user } = setup();
+    await addOrder(user, '19');
+    await choose(user, 'Resumen');
+    await user.click(
+      screen.getByRole('button', { name: 'Copiar código de relevo' }),
+    );
+    expect(
+      await screen.findByText(/Código de relevo copiado/),
+    ).toBeInTheDocument();
+    expect(parseHandoverInput(await navigator.clipboard.readText())).toEqual({
+      tally: storedTally(),
+    });
   });
 });
 
