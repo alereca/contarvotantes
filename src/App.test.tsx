@@ -7,10 +7,13 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useRegisterSW } from 'virtual:pwa-register/react';
 import App from './App';
 import { emptyTally } from './domain/tally';
 import { DARK_MODE_QUERY, THEME_KEY } from './theme';
+import { WAKE_LOCK_KEY } from './useWakeLock';
 
 const setup = () => {
   const user = userEvent.setup();
@@ -74,6 +77,148 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.mocked(useRegisterSW).mockReset();
+});
+
+describe('PWA status', () => {
+  it('only displays the offline status while the browser is offline', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    setup();
+    expect(screen.queryByText('Sin conexión')).not.toBeInTheDocument();
+
+    online.mockReturnValue(false);
+    fireEvent(window, new Event('offline'));
+    expect(
+      within(screen.getByRole('banner')).getByRole('status'),
+    ).toHaveTextContent('Sin conexión');
+
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(screen.queryByText('Sin conexión')).not.toBeInTheDocument();
+  });
+
+  const waitingWorker = () => {
+    const updateServiceWorker = vi.fn(async () => {});
+    vi.mocked(useRegisterSW).mockImplementation(function useWaitingWorker() {
+      const needRefresh = useState(true);
+      return {
+        needRefresh,
+        offlineReady: [false, vi.fn()],
+        updateServiceWorker,
+      };
+    });
+    return updateServiceWorker;
+  };
+
+  it('offers an update without activating it until requested', async () => {
+    const updateServiceWorker = waitingWorker();
+    const { user } = setup();
+
+    expect(
+      within(screen.getByRole('main')).getByRole('alert'),
+    ).toHaveTextContent('Hay una versión nueva disponible.');
+    expect(updateServiceWorker).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(updateServiceWorker).toHaveBeenCalledWith(true);
+  });
+
+  it('can dismiss the available update without activating it', async () => {
+    const updateServiceWorker = waitingWorker();
+    const { user } = setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Cerrar aviso de actualización' }),
+    );
+    expect(
+      screen.queryByText('Hay una versión nueva disponible.'),
+    ).not.toBeInTheDocument();
+    expect(updateServiceWorker).not.toHaveBeenCalled();
+  });
+});
+
+describe('screen wake lock', () => {
+  const wakeSwitch = () =>
+    screen.getByRole('switch', { name: 'Mantener pantalla encendida' });
+
+  const withWakeLock = (request: () => Promise<object>) => {
+    vi.stubGlobal(
+      'navigator',
+      new Proxy(navigator, {
+        get: (target, key) =>
+          key === 'wakeLock' ? { request } : Reflect.get(target, key, target),
+      }),
+    );
+    return vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('visible');
+  };
+
+  it('keeps the lock after closing settings, reacquires on visibility, and releases on disable', async () => {
+    const first = { released: false, release: vi.fn(async () => {}) };
+    const second = { released: false, release: vi.fn(async () => {}) };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    const visibility = withWakeLock(request);
+    const { user } = setup();
+    await openConfig(user);
+    expect(wakeSwitch()).not.toBeChecked();
+    expect(request).not.toHaveBeenCalled();
+
+    await user.click(wakeSwitch());
+    expect(request).toHaveBeenCalledExactlyOnceWith('screen');
+    expect(localStorage.getItem(WAKE_LOCK_KEY)).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(first.release).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue('hidden');
+    first.released = true;
+    fireEvent(document, new Event('visibilitychange'));
+    expect(request).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(request).toHaveBeenCalledTimes(2);
+
+    await openConfig(user);
+    expect(wakeSwitch()).toBeChecked();
+    await user.click(wakeSwitch());
+    expect(second.release).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(WAKE_LOCK_KEY)).toBe('false');
+  });
+
+  it('recovers from a rejected request and syncs the preference across tabs', async () => {
+    const sentinel = { released: false, release: vi.fn(async () => {}) };
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Not allowed'))
+      .mockResolvedValueOnce(sentinel);
+    withWakeLock(request);
+    const { user, unmount } = setup();
+    await openConfig(user);
+
+    localStorage.setItem(WAKE_LOCK_KEY, 'true');
+    await act(async () => {
+      fireEvent(window, new StorageEvent('storage', { key: WAKE_LOCK_KEY }));
+    });
+    expect(wakeSwitch()).toBeChecked();
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(request).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    unmount();
+    expect(sentinel.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the option and explains when wake lock is unavailable', async () => {
+    const { user } = setup();
+    await openConfig(user);
+
+    expect(wakeSwitch()).toBeDisabled();
+    expect(wakeSwitch()).toHaveAccessibleDescription(
+      'No disponible en este navegador.',
+    );
+  });
 });
 
 describe('adding order numbers', () => {
