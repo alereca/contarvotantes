@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadStore, saveStore, STORAGE_KEY } from './storage';
 import { emptyTally, singleMesaStore } from './tally';
 
+const V1_KEY = 'contarvotantes';
+
 describe('loadStore', () => {
   it('starts empty without writing anything', () => {
     expect(loadStore()).toEqual({
@@ -29,22 +31,24 @@ describe('loadStore', () => {
       perPage: 25,
       entries: [{ orden: 11, at: 1000 }, { orden: 4 }],
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tally));
+    const raw = JSON.stringify(tally);
+    localStorage.setItem(V1_KEY, raw);
     const store = loadStore();
     expect(store).toEqual({
       status: 'ok',
       store: singleMesaStore(tally),
       saved: true,
     });
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(
+    expect(JSON.parse(localStorage.getItem('contarvotantes:v2')!)).toEqual(
       singleMesaStore(tally),
     );
+    expect(localStorage.getItem(V1_KEY)).toBe(raw);
   });
 
   it('preserves v1 data when migration cannot be written', () => {
     const tally = { ...emptyTally(), entries: [{ orden: 7 }] };
     const raw = JSON.stringify(tally);
-    localStorage.setItem(STORAGE_KEY, raw);
+    localStorage.setItem(V1_KEY, raw);
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
@@ -53,7 +57,8 @@ describe('loadStore', () => {
       store: singleMesaStore(tally),
       saved: false,
     });
-    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    expect(localStorage.getItem(V1_KEY)).toBe(raw);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
   it('migrates legacy entries and totals into the first mesa', () => {
@@ -89,6 +94,19 @@ describe('loadStore', () => {
     });
   });
 
+  it('keeps saved mesas if an older tab resets the v1 tally', () => {
+    const legacy = { ...emptyTally(), entries: [{ orden: 1 }] };
+    localStorage.setItem(V1_KEY, JSON.stringify(legacy));
+    const store = singleMesaStore(legacy);
+    store.mesas.push({ id: 'second', tally: { ...emptyTally(), mesa: '42' } });
+    saveStore(store);
+    expect(localStorage.getItem(V1_KEY)).toBe(JSON.stringify(legacy));
+
+    localStorage.setItem(V1_KEY, JSON.stringify(emptyTally()));
+
+    expect(loadStore()).toEqual({ status: 'ok', store, saved: true });
+  });
+
   it.each([
     { entries: [{ orden: 0 }] },
     { entries: [{ orden: 1, at: 'x' }] },
@@ -97,11 +115,11 @@ describe('loadStore', () => {
     { perPage: 0 },
   ])('reports %j as unreadable', (broken) => {
     const raw = JSON.stringify({ ...emptyTally(), ...broken });
-    localStorage.setItem(STORAGE_KEY, raw);
+    localStorage.setItem(V1_KEY, raw);
 
     expect(loadStore()).toEqual({
       status: 'unreadable',
-      raw: `${STORAGE_KEY}: ${raw}`,
+      raw: `${V1_KEY}: ${raw}`,
     });
   });
 
@@ -113,6 +131,7 @@ describe('loadStore', () => {
     { mesas: [{ id: 'mesa-1', tally: { ...emptyTally(), entries: [null] } }] },
   ])('rejects malformed v2 stores: %j', (broken) => {
     const raw = JSON.stringify({ ...singleMesaStore(), ...broken });
+    localStorage.setItem(V1_KEY, JSON.stringify(emptyTally()));
     localStorage.setItem(STORAGE_KEY, raw);
     expect(loadStore()).toEqual({
       status: 'unreadable',

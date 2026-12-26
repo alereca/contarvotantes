@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import App from './App';
 import { encodeHandoverCode, parseHandoverInput } from './domain/handover';
+import { STORAGE_KEY } from './domain/storage';
 import {
   emptyTally,
   getActiveMesa,
@@ -53,7 +54,7 @@ const recentRows = () =>
   ).getAllByRole('listitem');
 
 const storedStore = (): TallyStore | null =>
-  JSON.parse(localStorage.getItem('contarvotantes') ?? 'null');
+  JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
 
 const storedTally = () => {
   const store = storedStore();
@@ -543,7 +544,7 @@ describe('unreadable saved data', () => {
     ['ids', '[1,"2"]'],
     ['total', 'abc'],
     ['contarvotantes', 'null'],
-    ['contarvotantes', '{"version":2}'],
+    [STORAGE_KEY, '{"version":2}'],
   ])('shows a recovery screen for %s = %s', (key, raw) => {
     localStorage.setItem(key, raw);
 
@@ -657,7 +658,7 @@ describe('multiple mesas', () => {
       entries: [{ orden: 7 }],
     });
     initial.mesas.push({ id: 'other', tally: { ...emptyTally(), mesa: '52' } });
-    localStorage.setItem('contarvotantes', JSON.stringify(initial));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
     const { user } = setup();
     await user.keyboard('12');
     await user.click(screen.getByRole('button', { name: 'Quitar N° 7' }));
@@ -666,10 +667,10 @@ describe('multiple mesas', () => {
     ).toBeInTheDocument();
     for (const activeId of ['other', initial.activeId]) {
       localStorage.setItem(
-        'contarvotantes',
+        STORAGE_KEY,
         JSON.stringify({ ...initial, activeId }),
       );
-      fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
+      fireEvent(window, new StorageEvent('storage', { key: STORAGE_KEY }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     }
     expect(orderDisplay()).toHaveTextContent('N° de orden');
@@ -684,10 +685,7 @@ describe('device handover', () => {
       mesa: '42',
       entries: [{ orden: 3, at: 20 }],
     };
-    localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify(singleMesaStore(target)),
-    );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(singleMesaStore(target)));
     const { user } = setup();
     await choose(user, 'Resumen');
     await user.click(
@@ -905,7 +903,7 @@ describe('two tabs', () => {
     const b = openTab();
     await b.add('2');
 
-    fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
+    fireEvent(window, new StorageEvent('storage', { key: STORAGE_KEY }));
 
     expect(
       a.tab.getByLabelText('Votaron 1 de 350 electores'),
@@ -922,10 +920,12 @@ describe('two tabs', () => {
     );
 
     localStorage.setItem(
-      'contarvotantes',
-      JSON.stringify({ ...initial, electors: 200, perPage: 16 }),
+      STORAGE_KEY,
+      JSON.stringify(
+        singleMesaStore({ ...initial, electors: 200, perPage: 16 }),
+      ),
     );
-    fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
+    fireEvent(window, new StorageEvent('storage', { key: STORAGE_KEY }));
 
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(storedTally()).toEqual({

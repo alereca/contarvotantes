@@ -8,7 +8,8 @@ import {
   type TallyStore,
 } from './tally';
 
-export const STORAGE_KEY = 'contarvotantes';
+export const STORAGE_KEY = 'contarvotantes:v2';
+const LEGACY_V1_KEY = 'contarvotantes';
 const LEGACY_IDS_KEY = 'ids';
 const LEGACY_TOTAL_KEY = 'total';
 
@@ -78,7 +79,7 @@ const parseLegacyTally = (ids: string | null, total: string | null): Tally => {
   };
 };
 
-/** The old keys are only removed once the new one has been written. */
+/** Keep the v1 key for older tabs; remove pre-v1 keys only after a successful write. */
 export const saveStore = (store: TallyStore): boolean => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
@@ -102,8 +103,12 @@ export const loadStore = (): Stored => {
     const json = read(STORAGE_KEY);
     if (json !== null) {
       const value: unknown = JSON.parse(json);
-      if (isTallyStore(value))
-        return { status: 'ok', store: value, saved: true };
+      if (!isTallyStore(value)) throw new Error('Unknown format');
+      return { status: 'ok', store: value, saved: true };
+    }
+    const v1 = read(LEGACY_V1_KEY);
+    if (v1 !== null) {
+      const value: unknown = JSON.parse(v1);
       if (!isTally(value)) throw new Error('Unknown format');
       const store = singleMesaStore(value);
       return { status: 'ok', store, saved: saveStore(store) };
