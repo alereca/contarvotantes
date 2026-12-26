@@ -113,6 +113,8 @@ export const copy = {
     changed:
       'La mesa activa cambió en otra pestaña. Revisá la mesa antes de continuar.',
     last: 'No podés eliminar la única mesa.',
+    duplicateNumber: 'Ya hay una mesa con ese número. Ingresá otro.',
+    numberRequired: 'Ya hay una mesa sin número. Ingresá un número de mesa.',
   },
   handover: {
     copy: 'Copiar código de relevo',

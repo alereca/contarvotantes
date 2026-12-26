@@ -120,6 +120,36 @@ describe('mesa store operations', () => {
     ).toHaveProperty('error');
     expect(getActiveMesa(start).tally.entries).toEqual(tally([3]).entries);
   });
+
+  it('rejects duplicate numbers on create and edit, including leading zeros', () => {
+    const first = singleMesaStore({ ...emptyTally(), mesa: '42' });
+    expect(createMesa(first, { ...config, mesa: ' 042 ' })).toHaveProperty(
+      'error',
+    );
+    const created = createMesa(first, { ...config, mesa: '43' });
+    if ('error' in created) throw new Error(created.error);
+    expect(
+      updateActiveTally(created.store, (current) =>
+        updateConfig(current, { mesa: '42' }),
+      ),
+    ).toHaveProperty('error');
+    expect(
+      updateActiveTally(created.store, (current) =>
+        updateConfig(current, { mesa: ' 43 ' }),
+      ),
+    ).toEqual(created);
+  });
+
+  it('allows only one unnamed mesa', () => {
+    expect(createMesa(start, { ...config, mesa: '' })).toHaveProperty('error');
+    const created = createMesa(start, config);
+    if ('error' in created) throw new Error(created.error);
+    expect(
+      updateActiveTally(created.store, (current) =>
+        updateConfig(current, { mesa: ' ' }),
+      ),
+    ).toHaveProperty('error');
+  });
 });
 
 describe('mergeStore', () => {

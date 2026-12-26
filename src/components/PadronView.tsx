@@ -35,6 +35,7 @@ type Filter = 'all' | 'voted' | 'remaining';
 interface PadronViewProps {
   tally: Tally;
   focusRequest: { orden: number } | null;
+  removingOrden: number | null;
   onRegister: (value: string) => Registration;
   onUndo: (entry: Entry) => void;
   onRemove: (orden: number) => void;
@@ -43,6 +44,7 @@ interface PadronViewProps {
 export default function PadronView({
   tally,
   focusRequest,
+  removingOrden,
   onRegister,
   onUndo,
   onRemove,
@@ -53,6 +55,8 @@ export default function PadronView({
   const section = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const selectedCell = useRef<HTMLButtonElement>(null);
+  const filterGroup = useRef<HTMLDivElement>(null);
+  const pendingCellFocus = useRef<number | null>(null);
 
   const [page, setPage] = useState(() =>
     focusRequest ? padronPage(focusRequest.orden, tally.perPage) : 1,
@@ -111,19 +115,21 @@ export default function PadronView({
     trimmedSearch !== '' &&
     (!searchIsDigits || searchOrden < 1 || searchOrden > tally.electors);
 
-  const pageOrders: number[] = [];
   let pageVoted = 0;
   for (let orden = start; orden <= end; orden += 1) {
-    pageOrders.push(orden);
     if (entriesByOrden.has(orden)) pageVoted += 1;
   }
-  const pageSize = pageOrders.length;
+  const pageSize = end - start + 1;
 
-  const visibleOrders = pageOrders.filter((orden) => {
-    if (filter === 'voted') return entriesByOrden.has(orden);
-    if (filter === 'remaining') return !entriesByOrden.has(orden);
-    return true;
-  });
+  const visibleOrders = useMemo(() => {
+    const orders: number[] = [];
+    for (let orden = start; orden <= end; orden += 1) {
+      const voted = entriesByOrden.has(orden);
+      if (filter === 'all' || voted === (filter === 'voted'))
+        orders.push(orden);
+    }
+    return orders;
+  }, [entriesByOrden, end, filter, start]);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -131,6 +137,26 @@ export default function PadronView({
     destination?.focus({ preventScroll: true });
     destination?.scrollIntoView?.({ block: 'nearest' });
   }, [focusRequest]);
+
+  useEffect(() => {
+    const orden = pendingCellFocus.current;
+    if (orden === null || removingOrden !== null) return;
+    pendingCellFocus.current = null;
+    if (visibleOrders.includes(orden)) return;
+
+    const nextOrden =
+      visibleOrders.find((candidate) => candidate > orden) ??
+      visibleOrders.at(-1);
+    const destination =
+      (nextOrden !== undefined
+        ? section.current?.querySelector<HTMLButtonElement>(
+            `[data-orden="${nextOrden}"]`,
+          )
+        : null) ??
+      filterGroup.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    destination?.focus({ preventScroll: true });
+    destination?.scrollIntoView?.({ block: 'nearest' });
+  }, [removingOrden, visibleOrders]);
 
   useEffect(() => {
     if (!recentRegistration) return;
@@ -168,13 +194,16 @@ export default function PadronView({
     setHighlightedOrden(null);
   };
 
-  const handleCellClick = (orden: number) => {
+  const handleCellClick = (orden: number, cell: HTMLButtonElement) => {
+    const focused = cell === document.activeElement;
     if (entriesByOrden.has(orden)) {
+      if (focused) pendingCellFocus.current = orden;
       onRemove(orden);
       return;
     }
     const result = onRegister(String(orden));
     if ('entry' in result) {
+      if (focused) pendingCellFocus.current = orden;
       setRecentRegistration(result);
       setHighlightedOrden(orden);
       navigator.vibrate?.(15);
@@ -194,7 +223,7 @@ export default function PadronView({
       tabIndex={-1}
       aria-labelledby={heading}
       variant="outlined"
-      sx={{ p: { xs: 2, md: 2.5 }, scrollMarginBottom: { xs: 80, md: 16 } }}
+      sx={{ p: { xs: 2, md: 2.5 }, scrollMarginBottom: { md: 16 } }}
     >
       <Stack spacing={1.75}>
         <Box>
@@ -251,7 +280,7 @@ export default function PadronView({
                     handleSearchChange('');
                     searchInput.current?.focus();
                   }}
-                  sx={{ minHeight: 36, minWidth: 36 }}
+                  sx={{ minHeight: 44, minWidth: 44 }}
                 >
                   <ClearIcon fontSize="small" />
                 </IconButton>
@@ -261,6 +290,7 @@ export default function PadronView({
         />
 
         <Stack
+          ref={filterGroup}
           direction="row"
           gap={1}
           flexWrap="wrap"
@@ -280,7 +310,8 @@ export default function PadronView({
                 onClick={() => setFilter(value)}
                 className="tabular-nums"
                 sx={{
-                  height: 36,
+                  height: 44,
+                  minWidth: 44,
                   fontWeight: 650,
                   borderColor: active ? undefined : 'divider',
                 }}
@@ -424,7 +455,10 @@ export default function PadronView({
                 <Box key={orden} component="li">
                   <ButtonBase
                     ref={highlighted ? selectedCell : undefined}
-                    onClick={() => handleCellClick(orden)}
+                    onClick={(event) =>
+                      handleCellClick(orden, event.currentTarget)
+                    }
+                    data-orden={orden}
                     aria-label={
                       entry
                         ? copy.padronCellVoted(orden, entry.at)
@@ -446,7 +480,7 @@ export default function PadronView({
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 0.125,
-                      scrollMarginBottom: { xs: 88, md: 24 },
+                      scrollMarginBottom: { md: 24 },
                       transition:
                         'background-color 120ms ease, border-color 120ms ease',
                       bgcolor: voted

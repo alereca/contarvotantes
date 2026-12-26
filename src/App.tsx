@@ -18,6 +18,7 @@ import {
   Chip,
   Container,
   CssBaseline,
+  GlobalStyles,
   IconButton,
   Snackbar,
   Stack,
@@ -447,6 +448,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                       key={`${activeMesa.id}-${day}`}
                       tally={activeMesa.tally}
                       focusRequest={focusRequest}
+                      removingOrden={removeTarget}
                       onRegister={register}
                       onUndo={removeExact}
                       onRemove={setRemoveTarget}
@@ -456,6 +458,16 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
               </Stack>
             )}
           </Box>
+          {!desktop && (
+            <GlobalStyles
+              styles={{
+                html: {
+                  scrollPaddingBottom:
+                    'calc(80px + env(safe-area-inset-bottom))',
+                },
+              }}
+            />
+          )}
           {!desktop && (
             <BottomNavigation
               className="no-print"

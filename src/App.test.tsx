@@ -580,6 +580,39 @@ describe('unreadable saved data', () => {
 });
 
 describe('multiple mesas', () => {
+  it('keeps the dialog open and leaves mesas unchanged on duplicate numbers', async () => {
+    const first = singleMesaStore({ ...emptyTally(), mesa: '17' });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(first));
+    const { user } = setup();
+    const warning = 'Ya hay una mesa con ese número. Ingresá otro.';
+
+    await openConfig(user);
+    await user.click(screen.getByRole('button', { name: '+ Agregar mesa' }));
+    const form = screen.getByRole('dialog', { name: 'Mesas' });
+    const input = within(form).getByRole('textbox', { name: 'Número de mesa' });
+    await user.type(input, '017');
+    await user.click(within(form).getByRole('button', { name: 'Crear mesa' }));
+    expect(within(form).getByRole('alert')).toHaveTextContent(warning);
+    expect(storedStore()).toEqual(first);
+
+    await user.clear(input);
+    await user.type(input, '18');
+    await user.click(within(form).getByRole('button', { name: 'Crear mesa' }));
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+    const created = storedStore();
+
+    await openConfig(user);
+    const settings = screen.getByRole('dialog', { name: 'Configuración' });
+    const number = within(settings).getByRole('textbox', {
+      name: 'Número de mesa',
+    });
+    await user.clear(number);
+    await user.type(number, '17');
+    await user.click(within(settings).getByRole('button', { name: 'Guardar' }));
+    expect(within(settings).getByRole('alert')).toHaveTextContent(warning);
+    expect(storedStore()).toEqual(created);
+  });
+
   it('creates, switches, edits and confirms deletion while keeping votes separate', async () => {
     const { user } = setup();
     expect(
@@ -1292,6 +1325,48 @@ describe('turnout summary', () => {
 });
 
 describe('interactive padrón grid', () => {
+  it('moves keyboard focus to the next visible cell after registering in Faltan', async () => {
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    await user.click(screen.getByRole('button', { name: 'Faltan (350)' }));
+    const search = screen.getByRole('textbox', {
+      name: 'Buscar número de orden',
+    });
+    await user.type(search, '3{Enter}');
+    const cell = screen.getByRole('button', {
+      name: 'N° 3, sin votar. Registrar',
+    });
+    expect(cell).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(cell).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'N° 4, sin votar. Registrar' }),
+    ).toHaveFocus();
+  });
+
+  it('returns focus to the original cell on cancel and the filter when removing the last visible vote', async () => {
+    localStorage.setItem('ids', '[3]');
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    await user.click(screen.getByRole('button', { name: 'Votaron (1)' }));
+    const cell = screen.getByRole('button', { name: 'N° 3, votó. Quitar' });
+    cell.focus();
+    await user.keyboard('{Enter}');
+    const firstDialog = screen.getByRole('dialog', { name: 'Quitar registro' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(cell).toHaveFocus());
+    await waitFor(() => expect(firstDialog).not.toBeInTheDocument());
+
+    await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog', { name: 'Quitar registro' });
+    within(dialog).getByRole('button', { name: 'Quitar' }).focus();
+    await user.keyboard('{Enter}');
+    expect(cell).not.toBeInTheDocument();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Votaron (0)' })).toHaveFocus();
+  });
+
   it('registers a missing voter from a cell and supports Undo', async () => {
     const { user } = setup();
     await choose(user, 'Padrón');
