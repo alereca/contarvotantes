@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { emptyTally, mergeTally, type Tally } from './tally';
+import {
+  addEntry,
+  emptyTally,
+  mergeTally,
+  updateConfig,
+  type Tally,
+} from './tally';
 
 const tally = (ordenes: number[], electors = 350): Tally => ({
   ...emptyTally(),
@@ -42,4 +48,92 @@ describe('mergeTally', () => {
       200,
     );
   });
+
+  it('merges unsaved mesa and page settings independently', () => {
+    const base = tally([]);
+    expect(
+      mergeTally(base, { ...base, mesa: '1234' }, { ...base, perPage: 16 }),
+    ).toEqual({
+      ...base,
+      mesa: '1234',
+      perPage: 16,
+    });
+  });
+});
+
+describe('adding a number', () => {
+  it.each([
+    ['abc', 'Ingresá un número.'],
+    ['1e2', 'Ingresá un número.'],
+    ['0x10', 'Ingresá un número.'],
+    ['1.5', 'Ingresá un número de orden entero.'],
+    ['10.5', 'Ingresá un número de orden entero.'],
+    ['0', 'El número debe ser al menos 1.'],
+    ['351', 'El número no debe ser mayor que 350.'],
+  ])('rejects %s without changing the tally', (value, error) => {
+    const initial = emptyTally();
+    expect(addEntry(initial, value, 10)).toEqual({ error });
+    expect(initial.entries).toEqual([]);
+  });
+});
+
+describe('updateConfig', () => {
+  const config = { mesa: ' 1234 ', electors: ' 200 ', perPage: ' 16 ' };
+
+  it('preserves current settings omitted from a partial edit', () => {
+    const initial = { ...tally([200], 250), mesa: '1234', perPage: 16 };
+    expect(updateConfig(initial, { mesa: '' })).toEqual({
+      tally: { ...initial, mesa: '' },
+    });
+    expect(updateConfig(initial, {})).toEqual({ tally: initial });
+  });
+
+  it('trims the mesa, updates all settings, and preserves existing entries', () => {
+    const initial = tally([200, 100]);
+    expect(updateConfig(initial, config)).toEqual({
+      tally: { ...initial, mesa: '1234', electors: 200, perPage: 16 },
+    });
+    expect(initial).toEqual(tally([200, 100]));
+  });
+
+  it.each([
+    [1, 1],
+    [400, 100],
+  ])('accepts %i electors and %i per page', (electors, perPage) => {
+    expect(
+      updateConfig(emptyTally(), {
+        mesa: '   ',
+        electors: String(electors),
+        perPage: String(perPage),
+      }),
+    ).toEqual({ tally: { ...emptyTally(), electors, perPage } });
+  });
+
+  it.each([
+    ['', 'Ingresá un número.'],
+    ['abc', 'Ingresá un número.'],
+    ['1e2', 'Ingresá un número.'],
+    ['0x10', 'Ingresá un número.'],
+    ['10.5', 'Ingresá un total de electores entero.'],
+    ['0', 'El total debe ser al menos 1.'],
+    ['401', 'El total no debe ser mayor que 400.'],
+    [
+      '199',
+      'El total no puede ser menor que 200, el mayor número de orden ya ingresado.',
+    ],
+  ])('rejects %s electors', (electors, error) => {
+    expect(updateConfig(tally([200]), { ...config, electors })).toEqual({
+      error,
+    });
+  });
+
+  it.each(['', '0', '101', '2.5', '1e2', '0x10', 'abc'])(
+    'rejects %s per page',
+    (perPage) => {
+      expect(updateConfig(emptyTally(), { ...config, perPage })).toEqual({
+        error:
+          'Ingresá un número entero del 1 al 100 para los electores por página.',
+      });
+    },
+  );
 });

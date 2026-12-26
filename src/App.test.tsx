@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -6,8 +7,10 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { emptyTally } from './domain/tally';
+import { DARK_MODE_QUERY, THEME_KEY } from './theme';
 
 const setup = () => {
   const user = userEvent.setup();
@@ -17,30 +20,28 @@ const setup = () => {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-const orderInput = () => screen.getByLabelText('Ingrese número de orden');
+const orderDisplay = () => screen.getByLabelText('Número de orden');
 
 const addOrder = async (user: User, order: string) => {
-  await user.type(orderInput(), `${order}{Enter}`);
+  (document.activeElement as HTMLElement | null)?.blur();
+  await user.keyboard(`${order}{Enter}`);
 };
 
 const openConfig = async (user: User) => {
-  await user.click(screen.getByTestId('SettingsIcon'));
+  await user.click(screen.getByRole('button', { name: 'Configuración' }));
 };
 
 const saveTotal = async (user: User, total: string) => {
   await openConfig(user);
-  await user.type(
-    screen.getByLabelText('Ingrese numero de electores'),
-    `${total}{Enter}`,
-  );
+  const field = screen.getByRole('textbox', { name: 'Total de electores' });
+  await user.clear(field);
+  await user.type(field, `${total}{Enter}`);
 };
 
-const bodyRows = () => screen.getAllByRole('row').slice(1);
-
-const cellTexts = (row: HTMLElement) =>
-  within(row)
-    .getAllByRole('cell')
-    .map((cell) => cell.textContent);
+const recentRows = () =>
+  within(
+    screen.getByRole('region', { name: 'Últimos registros' }),
+  ).getAllByRole('listitem');
 
 const storedTally = () =>
   JSON.parse(localStorage.getItem('contarvotantes') ?? 'null');
@@ -49,30 +50,61 @@ const storedIds = () =>
   (storedTally()?.entries ?? []).map(({ orden }: { orden: number }) => orden);
 
 const turnout = (voted: number, electors: number) =>
-  screen.getByText(`Votaron ${voted} de ${electors} electores`);
+  screen.getByLabelText(`Votaron ${voted} de ${electors} electores`);
+
+const choose = (user: User, name: string) =>
+  user.click(
+    within(screen.getByRole('navigation')).getByRole('button', { name }),
+  );
+
+const media = ({ desktop = false, dark = false } = {}) =>
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches:
+      query === DARK_MODE_QUERY
+        ? dark
+        : desktop && query.includes('min-width:900px'),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+
+beforeEach(() => {
+  media();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('adding order numbers', () => {
   it('lists the newest first with its padrón page and counts turnout', async () => {
     const { user } = setup();
 
     await addOrder(user, '32');
-    await screen.findByText('Votaron 1 de 350 electores');
+    expect(turnout(1, 350)).toBeInTheDocument();
     await addOrder(user, '33');
-    await screen.findByText('Votaron 2 de 350 electores');
+    expect(turnout(2, 350)).toBeInTheDocument();
 
-    expect(cellTexts(bodyRows()[0])).toEqual(['33', '2', '']);
-    expect(cellTexts(bodyRows()[1])).toEqual(['32', '1', '']);
-    expect(orderInput()).toHaveValue('');
+    expect(recentRows()[0]).toHaveTextContent('N° 33pág. 2');
+    expect(recentRows()[1]).toHaveTextContent('N° 32pág. 1');
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
     expect(storedIds()).toEqual([33, 32]);
   });
 
-  it('adds with the send button', async () => {
+  it('shows a live page preview and adds with the keypad', async () => {
     const { user } = setup();
 
-    await user.type(orderInput(), '7');
-    await user.click(screen.getByTestId('SendIcon'));
+    expect(screen.getByRole('button', { name: 'Registrar' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '7' }));
+    expect(orderDisplay()).toHaveTextContent('7');
+    expect(screen.getByText('Padrón: pág. 1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Borrar dígito' }));
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
+    await user.click(screen.getByRole('button', { name: '7' }));
+    await user.click(screen.getByRole('button', { name: 'Registrar' }));
 
-    await screen.findByText('Votaron 1 de 350 electores');
+    expect(turnout(1, 350)).toBeInTheDocument();
+    expect(screen.getByText('N° 7 registrado · pág. 1')).toBeInTheDocument();
     expect(storedIds()).toEqual([7]);
   });
 
@@ -82,22 +114,63 @@ describe('adding order numbers', () => {
 
     setup();
 
-    expect(screen.getByText('Votaron 2 de 200 electores')).toBeInTheDocument();
-    expect(cellTexts(bodyRows()[0])).toEqual(['5', '1', '']);
+    expect(turnout(2, 200)).toBeInTheDocument();
+    expect(recentRows()[0]).toHaveTextContent('N° 5pág. 1');
+  });
+
+  it('resumes keyboard entry after using a header button', async () => {
+    const { user } = setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Activar modo oscuro' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Activar modo claro' }),
+    ).toHaveFocus();
+    await user.keyboard('65{Enter}');
+    expect(storedIds()).toEqual([65]);
+    expect(localStorage.getItem(THEME_KEY)).toBe('dark');
   });
 
   it.each([
-    ['abc', 'Debe ingresar un número'],
-    ['1.5', 'El número debe ser entero'],
-    ['0', 'El número debe ser al menos 1'],
-    ['351', 'El número no debe ser mayor que 350'],
-  ])('rejects %s', async (order, message) => {
+    ['0', 'El número debe ser al menos 1.'],
+    ['351', 'El número no debe ser mayor que 350.'],
+  ])(
+    'rejects %s but keeps it available for editing',
+    async (order, message) => {
+      const { user } = setup();
+
+      await addOrder(user, order);
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(orderDisplay()).toHaveTextContent(order);
+      expect(storedIds()).toEqual([]);
+      await user.keyboard('{Backspace}{Escape}');
+      expect(orderDisplay()).toHaveTextContent('N° de orden');
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    },
+  );
+
+  it('undoes a successful registration and restores the empty state', async () => {
     const { user } = setup();
-
-    await addOrder(user, order);
-
-    expect(await screen.findByText(message)).toBeInTheDocument();
+    await addOrder(user, '214');
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(screen.getByText('Todavía no hay registros.')).toBeInTheDocument();
     expect(storedIds()).toEqual([]);
+  });
+
+  it('dismisses success after five seconds without removing the registration', () => {
+    vi.useFakeTimers();
+    render(<App />);
+    fireEvent.keyDown(document.body, { key: '7' });
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(
+      screen.getByRole('button', { name: 'Deshacer' }),
+    ).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(
+      screen.queryByRole('button', { name: 'Deshacer' }),
+    ).not.toBeInTheDocument();
+    expect(storedIds()).toEqual([7]);
   });
 });
 
@@ -109,17 +182,50 @@ describe('duplicate order numbers', () => {
     await addOrder(user, '12');
 
     expect(
-      await screen.findByText(/Este número de orden ya fue ingresado/),
+      await screen.findByText('El N° 12 ya fue registrado'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Votaron 1 de 350 electores')).toBeInTheDocument();
+    expect(turnout(1, 350)).toBeInTheDocument();
     expect(storedIds()).toEqual([12]);
+  });
+
+  it('shows the timestamp and takes Ver to the focused registration', async () => {
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({
+        ...emptyTally(),
+        entries: [{ orden: 214, at: new Date(2026, 0, 1, 10, 42).getTime() }],
+      }),
+    );
+    const { user } = setup();
+    await addOrder(user, '214');
+    expect(
+      screen.getByText('El N° 214 ya fue registrado a las 10:42'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ver' }));
+    expect(screen.getByRole('button', { name: 'Padrón' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('listitem')).toHaveFocus();
+    expect(screen.getByRole('listitem')).toHaveTextContent('N° 214');
+  });
+
+  it('lets Quitar remove the duplicate while keeping the draft', async () => {
+    localStorage.setItem('ids', '[12]');
+    const { user } = setup();
+    await addOrder(user, '12');
+    await user.click(screen.getByRole('button', { name: 'Quitar' }));
+    expect(storedIds()).toEqual([]);
+    expect(orderDisplay()).toHaveTextContent('12');
   });
 });
 
 describe('deleting order numbers', () => {
   const askToDelete = async (user: User) => {
-    await user.click(within(bodyRows()[0]).getByRole('button'));
-    return screen.getByRole('dialog', { name: 'Confirmar borrado' });
+    await user.click(
+      within(recentRows()[0]).getByRole('button', { name: 'Quitar N° 40' }),
+    );
+    return screen.getByRole('dialog', { name: 'Quitar registro' });
   };
 
   it('deletes after confirmation', async () => {
@@ -127,12 +233,12 @@ describe('deleting order numbers', () => {
     const { user } = setup();
 
     const dialog = await askToDelete(user);
-    expect(dialog).toHaveTextContent('eliminar el numero de orden 40');
-    await user.click(within(dialog).getByRole('button', { name: 'Borrar' }));
+    expect(dialog).toHaveTextContent('quitar el número de orden 40');
+    await user.click(within(dialog).getByRole('button', { name: 'Quitar' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(cellTexts(bodyRows()[0])).toEqual(['41', '2', '']);
-    expect(screen.getByText('Votaron 1 de 350 electores')).toBeInTheDocument();
+    expect(recentRows()[0]).toHaveTextContent('N° 41pág. 2');
+    expect(turnout(1, 350)).toBeInTheDocument();
     expect(storedIds()).toEqual([41]);
   });
 
@@ -148,48 +254,69 @@ describe('deleting order numbers', () => {
   });
 });
 
-describe('configuring the total', () => {
+describe('configuring the mesa and padrón', () => {
   it('saves a new total and returns to the list', async () => {
     const { user } = setup();
 
     await saveTotal(user, '200');
 
-    expect(
-      await screen.findByText('Votaron 0 de 200 electores'),
-    ).toBeInTheDocument();
+    expect(turnout(0, 200)).toBeInTheDocument();
     expect(storedTally().electors).toBe(200);
   });
 
   it.each([
-    ['0', 'El total debe ser al menos 1'],
-    ['401', 'El total no debe ser mayor que 400'],
-    ['abc', 'Debe ingresar un número'],
+    ['0', 'El total debe ser al menos 1.'],
+    ['401', 'El total no debe ser mayor que 400.'],
+    ['abc', 'Ingresá un número.'],
   ])('rejects %s', async (total, message) => {
     const { user } = setup();
 
     await saveTotal(user, total);
 
     expect(await screen.findByText(message)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Volver' }));
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(turnout(0, 350)).toBeInTheDocument();
   });
 
-  it('leaves the total unchanged on Volver', async () => {
+  it('leaves the total unchanged on Cancelar', async () => {
     const { user } = setup();
 
     await openConfig(user);
-    await user.click(screen.getByRole('button', { name: 'Volver' }));
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
 
-    expect(screen.getByText('Votaron 0 de 350 electores')).toBeInTheDocument();
+    expect(turnout(0, 350)).toBeInTheDocument();
   });
 
-  it('returns to the list from the title', async () => {
+  it('prefills settings and updates the title and page preview on save', async () => {
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({ ...emptyTally(), mesa: '1234', electors: 200 }),
+    );
     const { user } = setup();
 
+    expect(
+      screen.getByRole('heading', { name: 'Mesa 1234' }),
+    ).toBeInTheDocument();
     await openConfig(user);
-    await user.click(screen.getByText('contarvotantes'));
-
-    expect(orderInput()).toBeInTheDocument();
+    const mesa = screen.getByRole('textbox', { name: 'Número de mesa' });
+    const page = screen.getByRole('textbox', { name: 'Electores por página' });
+    expect(mesa).toHaveValue('1234');
+    expect(page).toHaveValue('32');
+    expect(
+      screen.getByRole('textbox', { name: 'Total de electores' }),
+    ).toHaveValue('200');
+    await user.clear(mesa);
+    await user.type(mesa, ' 5678 ');
+    await user.clear(page);
+    await user.type(page, '16');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(
+      screen.getByRole('heading', { name: 'Mesa 5678' }),
+    ).toBeInTheDocument();
+    expect(storedTally().perPage).toBe(16);
+    (document.activeElement as HTMLElement)?.blur();
+    await user.keyboard('17');
+    expect(screen.getByText('Padrón: pág. 2')).toBeInTheDocument();
   });
 });
 
@@ -292,11 +419,12 @@ describe('two tabs', () => {
     const user = userEvent.setup();
     const { container, unmount } = render(<App />);
     const tab = within(container);
-    const add = (order: string) =>
-      user.type(
-        tab.getByLabelText('Ingrese número de orden'),
-        `${order}{Enter}`,
-      );
+    const add = async (order: string) => {
+      for (const digit of order) {
+        await user.click(tab.getByRole('button', { name: digit }));
+      }
+      await user.click(tab.getByRole('button', { name: 'Registrar' }));
+    };
     return { user, tab, add, unmount };
   };
 
@@ -320,9 +448,7 @@ describe('two tabs', () => {
     await a.add('1');
     await b.add('1');
 
-    expect(
-      b.tab.getByText(/Este número de orden ya fue ingresado/),
-    ).toBeInTheDocument();
+    expect(b.tab.getByText(/El N° 1 ya fue registrado/)).toBeInTheDocument();
   });
 
   const failNextWrite = () =>
@@ -340,7 +466,9 @@ describe('two tabs', () => {
     await a.add('3');
 
     expect(storedIds()).toEqual([3, 2, 1]);
-    expect(a.tab.getByText('Votaron 3 de 350 electores')).toBeInTheDocument();
+    expect(
+      a.tab.getByLabelText('Votaron 3 de 350 electores'),
+    ).toBeInTheDocument();
     expect(a.tab.queryByRole('alert')).toBeNull();
   });
 
@@ -350,10 +478,8 @@ describe('two tabs', () => {
     const b = openTab();
 
     failNextWrite();
-    await a.user.click(
-      within(a.tab.getAllByRole('row')[1]).getByRole('button'),
-    );
-    await a.user.click(screen.getByRole('button', { name: 'Borrar' }));
+    await a.user.click(a.tab.getByRole('button', { name: 'Quitar N° 1' }));
+    await a.user.click(screen.getByRole('button', { name: 'Quitar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await b.add('3');
     await a.add('4');
@@ -368,7 +494,34 @@ describe('two tabs', () => {
 
     fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
 
-    expect(a.tab.getByText('Votaron 1 de 350 electores')).toBeInTheDocument();
+    expect(
+      a.tab.getByLabelText('Votaron 1 de 350 electores'),
+    ).toBeInTheDocument();
+  });
+
+  it('preserves settings another tab changed while the dialog was open', async () => {
+    const initial = emptyTally();
+    const { user } = setup();
+    await openConfig(user);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '1234',
+    );
+
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({ ...initial, electors: 200, perPage: 16 }),
+    );
+    fireEvent(window, new StorageEvent('storage', { key: 'contarvotantes' }));
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(storedTally()).toEqual({
+      ...initial,
+      mesa: '1234',
+      electors: 200,
+      perPage: 16,
+    });
+    expect(turnout(0, 200)).toBeInTheDocument();
   });
 });
 
@@ -389,29 +542,53 @@ describe('order number range', () => {
     await addOrder(user, '201');
 
     expect(
-      screen.getByText('El número no debe ser mayor que 200'),
+      screen.getByText('El número no debe ser mayor que 200.'),
     ).toBeInTheDocument();
   });
 });
 
 describe('strict digits', () => {
-  it.each([
-    ['1e2', 'Debe ingresar un número'],
-    ['0x10', 'Debe ingresar un número'],
-    ['10.5', 'El número debe ser entero'],
-  ])('rejects order %s', async (order, message) => {
+  it('ignores unrelated keys on Cargar', async () => {
     const { user } = setup();
-
-    await addOrder(user, order);
-
-    expect(screen.getByText(message)).toBeInTheDocument();
+    await user.keyboard('ae-x{Enter}');
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
     expect(turnout(0, 350)).toBeInTheDocument();
   });
 
+  it.each(['1.5', '1,5', '1.0'])(
+    'keeps %s visible and rejects it instead of registering a different number',
+    async (order) => {
+      const { user } = setup();
+      await user.keyboard(order);
+      expect(orderDisplay()).toHaveTextContent(order);
+      expect(screen.queryByText(/Padrón: pág\./)).not.toBeInTheDocument();
+
+      await user.keyboard('{Enter}');
+      expect(
+        screen.getByText('Ingresá un número de orden entero.'),
+      ).toBeInTheDocument();
+      expect(orderDisplay()).toHaveTextContent(order);
+      expect(storedIds()).toEqual([]);
+    },
+  );
+
+  it('does not offer to remove a registration when a decimal parses to that number', async () => {
+    localStorage.setItem('ids', '[1]');
+    const { user } = setup();
+    await addOrder(user, '1.0');
+    expect(
+      screen.getByText('Ingresá un número de orden entero.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Quitar' }),
+    ).not.toBeInTheDocument();
+    expect(storedIds()).toEqual([1]);
+  });
+
   it.each([
-    ['1e2', 'Debe ingresar un número'],
-    ['0x10', 'Debe ingresar un número'],
-    ['10.5', 'El total debe ser entero'],
+    ['1e2', 'Ingresá un número.'],
+    ['0x10', 'Ingresá un número.'],
+    ['10.5', 'Ingresá un total de electores entero.'],
   ])('rejects total %s', async (total, message) => {
     const { user } = setup();
 
@@ -422,12 +599,31 @@ describe('strict digits', () => {
 });
 
 describe('configuration', () => {
+  it('retries a pending tally write when saving unchanged settings', async () => {
+    const { user } = setup();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+    await addOrder(user, '65');
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo guardar');
+    expect(storedTally()).toBeNull();
+
+    await openConfig(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(storedIds()).toEqual([65]);
+  });
+
   it('keeps Guardar enabled after saving an empty field', async () => {
     const { user } = setup();
     await openConfig(user);
-
+    await user.clear(
+      screen.getByRole('textbox', { name: 'Total de electores' }),
+    );
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
 
+    expect(screen.getByRole('alert')).toHaveTextContent('Ingresá un número.');
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled();
   });
 
@@ -439,24 +635,112 @@ describe('configuration', () => {
 
     expect(
       screen.getByText(
-        'El total no puede ser menor que 47, el mayor número de orden ya ingresado',
+        'El total no puede ser menor que 47, el mayor número de orden ya ingresado.',
       ),
+    ).toBeInTheDocument();
+  });
+
+  it('rejects electors per page outside 1–100 without saving', async () => {
+    const { user } = setup();
+    await openConfig(user);
+    const page = screen.getByRole('textbox', { name: 'Electores por página' });
+    await user.clear(page);
+    await user.type(page, '101{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Ingresá un número entero del 1 al 100',
+    );
+    expect(page).toHaveValue('101');
+    expect(storedTally()).toBeNull();
+  });
+
+  it('does not send settings keyboard input to the keypad', async () => {
+    const { user } = setup();
+    await user.keyboard('14');
+    await openConfig(user);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '78',
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(orderDisplay()).toHaveTextContent('14');
+    expect(storedIds()).toEqual([]);
+  });
+});
+
+describe('navigation and initial views', () => {
+  it('limits Cargar to six and shows all registrations grouped by page in Padrón', async () => {
+    localStorage.setItem('ids', '[64,35,33,25,24,12,6]');
+    const { user } = setup();
+    expect(recentRows()).toHaveLength(6);
+    await choose(user, 'Padrón');
+    const padron = screen.getByRole('region', { name: 'Registros por página' });
+    expect(within(padron).getAllByRole('listitem')).toHaveLength(7);
+    expect(
+      within(padron).getByRole('heading', { name: 'Página 1' }),
+    ).toBeInTheDocument();
+    expect(
+      within(padron).getByRole('heading', { name: 'Página 2' }),
+    ).toBeInTheDocument();
+    await user.click(
+      within(padron).getByRole('button', { name: 'Quitar N° 6' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Quitar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(padron).getAllByRole('listitem')).toHaveLength(6);
+  });
+
+  it('shows the empty padrón and a zero participation summary', async () => {
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    expect(
+      screen.getByText('Todavía no hay números registrados en el padrón.'),
+    ).toBeInTheDocument();
+    await user.keyboard('7{Enter}');
+    await choose(user, 'Resumen');
+    expect(
+      screen.getByRole('heading', { name: 'Resumen de la jornada' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('progressbar', { name: 'Participación' }),
+    ).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByText('Sin configurar')).toBeInTheDocument();
+    await choose(user, 'Cargar');
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
+  });
+
+  it('displays both columns at the desktop breakpoint', () => {
+    media({ desktop: true });
+    setup();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Cargar asistencia' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Resumen de la jornada' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Registros por página' }),
     ).toBeInTheDocument();
   });
 });
 
-describe('pagination', () => {
-  it('goes back a page when its last row is deleted', async () => {
-    localStorage.setItem('ids', '[1,2,3,4,5,6,7,8,9]');
-    const { user } = setup();
-    await user.click(screen.getByRole('button', { name: /next page/i }));
-
-    await user.click(within(bodyRows()[0]).getByRole('button'));
-    await user.click(screen.getByRole('button', { name: 'Borrar' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    expect(screen.getByText('1-8 de 8')).toBeInTheDocument();
-    expect(cellTexts(bodyRows()[0])).toEqual(['1', '1', '']);
+describe('theme', () => {
+  it('uses the system preference until the selected theme is saved', async () => {
+    media({ dark: true });
+    const { user, unmount } = setup();
+    expect(localStorage.getItem(THEME_KEY)).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Activar modo claro' }),
+    );
+    expect(localStorage.getItem(THEME_KEY)).toBe('light');
+    unmount();
+    setup();
+    expect(
+      screen.getByRole('button', { name: 'Activar modo oscuro' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -464,7 +748,7 @@ describe('new election day', () => {
   const askToReset = async (user: User) => {
     await openConfig(user);
     await user.click(screen.getByRole('button', { name: 'Nueva jornada' }));
-    return screen.getByRole('dialog');
+    return screen.getByRole('dialog', { name: 'Nueva jornada' });
   };
 
   it('clears the entries and keeps the electors after confirmation', async () => {
@@ -473,7 +757,9 @@ describe('new election day', () => {
     const { user } = setup();
 
     const dialog = await askToReset(user);
-    expect(dialog).toHaveTextContent('Se borrarán los 2 votantes registrados');
+    expect(dialog).toHaveTextContent(
+      'Se borrarán los 2 registros de esta jornada',
+    );
     await user.click(
       within(dialog).getByRole('button', { name: 'Borrar y empezar' }),
     );
@@ -489,8 +775,17 @@ describe('new election day', () => {
 
     const dialog = await askToReset(user);
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Volver' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Nueva jornada' }),
+      ).toBeNull(),
+    );
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Configuración' })).getByRole(
+        'button',
+        { name: 'Cancelar' },
+      ),
+    );
 
     expect(turnout(2, 350)).toBeInTheDocument();
   });
