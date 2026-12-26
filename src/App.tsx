@@ -1,108 +1,361 @@
-// src/components/App.tsx
-import React, { useState } from 'react';
-
-import InputForm from './components/InputForm';
-import TotalCount from './components/Total';
-import IdList from './components/List';
-import { Alert, AppBar, Box, Button, Toolbar, Typography } from '@mui/material';
-import SettingsIcon from '@mui/icons-material/Settings';
-import ConfigurationForm from './components/ConfigurationForm';
+import { useEffect, useMemo, useState } from 'react';
+import DialpadIcon from '@mui/icons-material/Dialpad';
+import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
+import NightsStayOutlinedIcon from '@mui/icons-material/NightsStayOutlined';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import {
+  Alert,
+  AppBar,
+  BottomNavigation,
+  BottomNavigationAction,
+  Box,
+  Container,
+  CssBaseline,
+  IconButton,
+  Stack,
+  ThemeProvider,
+  Toolbar,
+  Typography,
+  alpha,
+  useMediaQuery,
+  useTheme,
+  type PaletteMode,
+} from '@mui/material';
+import CargarView, { type Registration } from './components/CargarView';
+import ConfirmDialog from './components/ConfirmDialog';
+import PadronView from './components/PadronView';
 import RecoveryScreen from './components/RecoveryScreen';
+import ResumenView from './components/ResumenView';
+import SettingsDialog from './components/SettingsDialog';
+import { copy } from './copy';
 import {
   addEntry,
+  padronPage,
   removeEntry,
-  setElectors,
   startNewDay,
+  updateConfig,
+  type Entry,
+  type TallyConfig,
 } from './domain/tally';
+import { createAppTheme, DARK_MODE_QUERY, THEME_KEY } from './theme';
 import { useTally } from './useTally';
 
-const App: React.FC = () => {
-  const { stored, update, startOver } = useTally();
-  const [showConfig, setShowConfig] = useState<boolean>(false);
+const navigation = [
+  { value: 'cargar', label: copy.cargar, Icon: DialpadIcon },
+  { value: 'padron', label: copy.padron, Icon: MenuBookOutlinedIcon },
+  { value: 'resumen', label: copy.resumen, Icon: DonutLargeOutlinedIcon },
+] as const;
+type View = (typeof navigation)[number]['value'];
 
-  if (stored.status === 'unreadable') {
-    return <RecoveryScreen raw={stored.raw} onStartOver={startOver} />;
+const getPreference = (): PaletteMode | null => {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    return stored === 'dark' || stored === 'light' ? stored : null;
+  } catch {
+    return null;
   }
-  const { tally, saved } = stored;
-  const ids = tally.entries.map((entry) => entry.orden);
+};
 
-  const handleAdd = (orden: string) =>
-    update((current) => addEntry(current, orden, Date.now()));
+function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
+  const { stored, update, startOver } = useTally();
+  const [view, setView] = useState<View>('cargar');
+  const [showSettings, setShowSettings] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<number | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ orden: number } | null>(
+    null,
+  );
+  const [day, setDay] = useState(0);
+  const theme = useTheme();
+  const desktop = useMediaQuery(theme.breakpoints.up('md'));
+  const dark = theme.palette.mode === 'dark';
+  const tally = stored.status === 'ok' ? stored.tally : null;
 
-  const handleDeleteId = (id: number) => {
-    update((current) => removeEntry(current, id));
+  const register = (value: string): Registration => {
+    const entry = { orden: Number(value), at: Date.now() };
+    let duplicate: Entry | undefined;
+    let page = 0;
+    const error = update((current) => {
+      const result = addEntry(current, value, entry.at);
+      if ('error' in result) {
+        duplicate = current.entries.find(({ orden }) => orden === entry.orden);
+      } else {
+        page = padronPage(entry.orden, current.perPage);
+      }
+      return result;
+    });
+    return error === null ? { entry, page } : { error, duplicate };
   };
 
-  const handleOpenConfig = () => {
-    setShowConfig(true);
+  const removeExact = (entry: Entry) => {
+    update((current) =>
+      current.entries.some(
+        ({ orden, at }) => orden === entry.orden && at === entry.at,
+      )
+        ? removeEntry(current, entry.orden)
+        : { tally: current },
+    );
   };
 
-  const handleMainPage = () => {
-    setShowConfig(false);
+  const saveConfig = (config: TallyConfig) => {
+    const error = update((current) => updateConfig(current, config));
+    if (error === null) setShowSettings(false);
+    return error;
   };
 
-  const handleSaveElectors = (electors: string) => {
-    const rejection = update((current) => setElectors(current, electors));
-    if (rejection === null) setShowConfig(false);
-    return rejection;
-  };
-
-  const handleNewDay = () => {
+  const newDay = () => {
     update(startNewDay);
-    setShowConfig(false);
+    setShowSettings(false);
+    setFocusRequest(null);
+    setView('cargar');
+    setDay((current) => current + 1);
+  };
+
+  const viewOrder = (orden: number) => {
+    setFocusRequest({ orden });
+    if (!desktop) setView('padron');
+  };
+
+  const changeView = (next: View) => {
+    if (next === view) return;
+    setFocusRequest(null);
+    setView(next);
+    document.documentElement.scrollTop = 0;
   };
 
   return (
-    <Box>
-      <AppBar position="static">
-        <Toolbar>
-          <Box
-            sx={{ flexGrow: 1, display: 'flex', alignItems: 'center' }}
-            onClick={handleMainPage}
+    <>
+      <AppBar
+        position="static"
+        elevation={0}
+        sx={{
+          bgcolor: 'background.paper',
+          color: 'text.primary',
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Container maxWidth="lg" sx={{ maxWidth: { lg: 1120 } }}>
+          <Toolbar
+            disableGutters
+            sx={{ gap: 1, minHeight: { xs: 64, sm: 72 } }}
           >
-            <Button color="inherit">
-              <HowToVoteIcon />
-            </Button>
-            <Typography variant="h6" component="div">
-              contarvotantes
-            </Typography>
-          </Box>
-          <Button color="inherit" onClick={handleOpenConfig}>
-            <SettingsIcon />
-          </Button>
-        </Toolbar>
+            <Box
+              sx={{
+                width: 40,
+                height: 40,
+                flexShrink: 0,
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: 1,
+                color: 'primary.main',
+                bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+              }}
+            >
+              <HowToVoteIcon fontSize="small" />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              {tally?.mesa && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block', lineHeight: 1.2, fontWeight: 600 }}
+                >
+                  {copy.appName}
+                </Typography>
+              )}
+              <Typography
+                variant="h1"
+                component="h1"
+                className="tabular-nums"
+                noWrap
+              >
+                {tally?.mesa ? copy.mesa(tally.mesa) : copy.appName}
+              </Typography>
+            </Box>
+            <Stack direction="row" sx={{ color: 'text.secondary' }}>
+              <IconButton
+                color="inherit"
+                aria-label={dark ? copy.lightMode : copy.darkMode}
+                onClick={onToggleTheme}
+              >
+                {dark ? (
+                  <LightModeOutlinedIcon fontSize="small" />
+                ) : (
+                  <NightsStayOutlinedIcon fontSize="small" />
+                )}
+              </IconButton>
+              {tally && (
+                <IconButton
+                  color="inherit"
+                  aria-label={copy.settings}
+                  onClick={() => setShowSettings(true)}
+                >
+                  <SettingsOutlinedIcon fontSize="small" />
+                </IconButton>
+              )}
+            </Stack>
+          </Toolbar>
+        </Container>
       </AppBar>
-      {!saved && (
-        <Alert severity="warning">
-          No se pudo guardar en este dispositivo. Si cerrás la página se pueden
-          perder los últimos cambios.
-        </Alert>
-      )}
-      {showConfig ? (
-        <ConfigurationForm
-          voted={ids.length}
-          onSave={handleSaveElectors}
-          onNewDay={handleNewDay}
-          onBack={handleMainPage}
-        />
+      {stored.status === 'unreadable' ? (
+        <RecoveryScreen raw={stored.raw} onStartOver={startOver} />
       ) : (
-        <Box>
-          <InputForm onAdd={handleAdd} />
-          <Box ml={2} mb={1}>
-            <TotalCount tally={tally} />
+        <Container
+          component="main"
+          maxWidth="lg"
+          sx={{
+            maxWidth: { lg: 1120 },
+            pt: { xs: 2, md: 3 },
+            pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 4 },
+          }}
+        >
+          {!stored.saved && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {copy.savingError}
+            </Alert>
+          )}
+          <Box
+            sx={{
+              display: { md: 'grid' },
+              gridTemplateColumns: { md: 'minmax(0, 1.14fr) minmax(0, 1fr)' },
+              gap: 3,
+              alignItems: 'start',
+            }}
+          >
+            <Box hidden={!desktop && view !== 'cargar'}>
+              <CargarView
+                key={day}
+                tally={stored.tally}
+                keyboardEnabled={
+                  (desktop || view === 'cargar') &&
+                  !showSettings &&
+                  removeTarget === null
+                }
+                onRegister={register}
+                onUndo={removeExact}
+                onRemove={setRemoveTarget}
+                onRemoveDuplicate={removeExact}
+                onView={viewOrder}
+              />
+            </Box>
+            {(desktop || view !== 'cargar') && (
+              <Stack spacing={2}>
+                {(desktop || view === 'resumen') && (
+                  <ResumenView tally={stored.tally} />
+                )}
+                {(desktop || view === 'padron') && (
+                  <PadronView
+                    tally={stored.tally}
+                    focusRequest={focusRequest}
+                    onRemove={setRemoveTarget}
+                  />
+                )}
+              </Stack>
+            )}
           </Box>
-          <Box display="flex" justifyContent="center" alignItems="center">
-            <IdList
-              ids={ids}
-              ordersPerPage={tally.perPage}
-              onDeleteId={handleDeleteId}
+          {!desktop && (
+            <BottomNavigation
+              component="nav"
+              aria-label={copy.navigation}
+              showLabels
+              value={view}
+              onChange={(_, next: View) => changeView(next)}
+              sx={{
+                position: 'fixed',
+                inset: 'auto 0 0',
+                zIndex: theme.zIndex.appBar,
+                height: 'calc(64px + env(safe-area-inset-bottom))',
+                pb: 'env(safe-area-inset-bottom)',
+                borderTop: 1,
+                borderColor: 'divider',
+                '& .Mui-selected .nav-icon': {
+                  bgcolor: alpha(theme.palette.primary.main, 0.12),
+                },
+              }}
+            >
+              {navigation.map(({ value, label, Icon }) => (
+                <BottomNavigationAction
+                  key={value}
+                  aria-current={view === value ? 'page' : undefined}
+                  label={label}
+                  value={value}
+                  icon={
+                    <Box
+                      className="nav-icon"
+                      sx={{
+                        display: 'grid',
+                        placeItems: 'center',
+                        minWidth: 48,
+                        minHeight: 28,
+                        borderRadius: 2,
+                      }}
+                    >
+                      <Icon fontSize="small" />
+                    </Box>
+                  }
+                />
+              ))}
+            </BottomNavigation>
+          )}
+          {showSettings && (
+            <SettingsDialog
+              tally={stored.tally}
+              onSave={saveConfig}
+              onClose={() => setShowSettings(false)}
+              onNewDay={newDay}
             />
-          </Box>
-        </Box>
+          )}
+          <ConfirmDialog
+            open={removeTarget !== null}
+            title={copy.removeTitle}
+            message={
+              removeTarget === null ? '' : copy.removeMessage(removeTarget)
+            }
+            confirmLabel={copy.remove}
+            onConfirm={() => {
+              if (removeTarget !== null)
+                update((current) => removeEntry(current, removeTarget));
+              setRemoveTarget(null);
+            }}
+            onCancel={() => setRemoveTarget(null)}
+          />
+        </Container>
       )}
-    </Box>
+    </>
   );
-};
+}
 
-export default App;
+export default function App() {
+  const [preference, setPreference] = useState(getPreference);
+  const systemDark = useMediaQuery(DARK_MODE_QUERY);
+  const mode = preference ?? (systemDark ? 'dark' : 'light');
+  const theme = useMemo(() => createAppTheme(mode), [mode]);
+
+  useEffect(() => {
+    const sync = ({ key }: StorageEvent) => {
+      if (key === THEME_KEY || key === null) setPreference(getPreference());
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+
+  const toggleTheme = () => {
+    const next = mode === 'dark' ? 'light' : 'dark';
+    setPreference(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // The current tab can still use the selected theme without storage.
+    }
+  };
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline enableColorScheme />
+      <TallyApp onToggleTheme={toggleTheme} />
+    </ThemeProvider>
+  );
+}

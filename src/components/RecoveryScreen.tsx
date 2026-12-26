@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Box, Button, TextField, Typography } from '@mui/material';
+import { Button, Container, Paper, TextField, Typography } from '@mui/material';
+import { copy } from '../copy';
 import ConfirmDialog from './ConfirmDialog';
 
 interface RecoveryScreenProps {
@@ -14,39 +15,38 @@ const RecoveryScreen: React.FC<RecoveryScreenProps> = ({
   const [confirming, setConfirming] = useState(false);
 
   return (
-    <Box p={2}>
-      <Typography variant="h6" component="h1" gutterBottom>
-        No se pudieron leer los datos guardados
-      </Typography>
-      <Typography gutterBottom>
-        No se borró nada. Copiá el texto de abajo si querés conservarlo antes de
-        empezar de nuevo.
-      </Typography>
-      <TextField
-        value={raw}
-        label="Datos guardados"
-        multiline
-        fullWidth
-        maxRows={10}
-        InputProps={{ readOnly: true }}
-        sx={{ my: 2 }}
-      />
-      <Button
-        variant="contained"
-        color="error"
-        onClick={() => setConfirming(true)}
-      >
-        Empezar de nuevo
-      </Button>
-      <ConfirmDialog
-        open={confirming}
-        title="Empezar de nuevo"
-        message="Se borrarán los datos guardados en este dispositivo. No se puede deshacer."
-        confirmLabel="Borrar y empezar"
-        onConfirm={onStartOver}
-        onCancel={() => setConfirming(false)}
-      />
-    </Box>
+    <Container component="main" maxWidth="sm" sx={{ py: { xs: 2, md: 4 } }}>
+      <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
+        <Typography variant="h2" component="h2" gutterBottom>
+          {copy.recovery.title}
+        </Typography>
+        <Typography gutterBottom>{copy.recovery.hint}</Typography>
+        <TextField
+          value={raw}
+          label={copy.recovery.data}
+          multiline
+          fullWidth
+          maxRows={10}
+          InputProps={{ readOnly: true }}
+          sx={{ my: 2 }}
+        />
+        <Button
+          variant="contained"
+          color="error"
+          onClick={() => setConfirming(true)}
+        >
+          {copy.recovery.startOver}
+        </Button>
+        <ConfirmDialog
+          open={confirming}
+          title={copy.recovery.startOver}
+          message={copy.recovery.confirm}
+          confirmLabel={copy.reset}
+          onConfirm={onStartOver}
+          onCancel={() => setConfirming(false)}
+        />
+      </Paper>
+    </Container>
   );
 };
 

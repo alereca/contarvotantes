@@ -7,6 +7,7 @@ import {
   DialogContentText,
   DialogTitle,
 } from '@mui/material';
+import { copy } from '../copy';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -39,9 +40,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel} autoFocus>
-          Cancelar
+          {copy.cancel}
         </Button>
-        <Button onClick={onConfirm} color="error">
+        <Button onClick={onConfirm} color="error" variant="contained">
           {confirmLabel}
         </Button>
       </DialogActions>

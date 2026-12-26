@@ -1,0 +1,139 @@
+import { useId, useState, type FormEvent } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { copy } from '../copy';
+import { getConfig, type Tally, type TallyConfig } from '../domain/tally';
+import ConfirmDialog from './ConfirmDialog';
+
+interface SettingsDialogProps {
+  tally: Tally;
+  onSave: (config: TallyConfig) => string | null;
+  onClose: () => void;
+  onNewDay: () => void;
+}
+
+export default function SettingsDialog({
+  tally,
+  onSave,
+  onClose,
+  onNewDay,
+}: SettingsDialogProps) {
+  const [config, setConfig] = useState(() => getConfig(tally));
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const heading = useId();
+  const description = useId();
+
+  const set = (field: keyof TallyConfig, value: string) => {
+    setConfig((current) => ({ ...current, [field]: value }));
+    setError(null);
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setError(onSave(config));
+  };
+
+  return (
+    <>
+      <Dialog
+        open
+        fullWidth
+        maxWidth="xs"
+        PaperProps={{
+          component: 'form',
+          onSubmit: submit,
+          noValidate: true,
+          elevation: 0,
+          variant: 'outlined',
+        }}
+        onClose={onClose}
+        aria-labelledby={heading}
+        aria-describedby={description}
+        sx={{
+          '& .MuiDialog-container': {
+            alignItems: { xs: 'flex-end', sm: 'center' },
+          },
+          '& .MuiDialog-paper': {
+            m: { xs: 0, sm: 4 },
+            width: { xs: '100%', sm: 'calc(100% - 64px)' },
+            maxWidth: { xs: 'none', sm: 444 },
+            maxHeight: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' },
+            borderBottomLeftRadius: { xs: 0, sm: 1 },
+            borderBottomRightRadius: { xs: 0, sm: 1 },
+            pb: 'env(safe-area-inset-bottom)',
+          },
+        }}
+      >
+        <DialogTitle id={heading}>{copy.settings}</DialogTitle>
+        <DialogContent dividers>
+          <DialogContentText id={description} sx={{ mb: 2 }}>
+            {copy.settingsHint}
+          </DialogContentText>
+          <Stack spacing={2}>
+            <TextField
+              label={copy.mesaField}
+              value={config.mesa}
+              inputProps={{ inputMode: 'numeric' }}
+              onChange={(event) => set('mesa', event.target.value)}
+            />
+            <TextField
+              label={copy.electors}
+              value={config.electors}
+              inputProps={{ inputMode: 'numeric' }}
+              onChange={(event) => set('electors', event.target.value)}
+            />
+            <TextField
+              label={copy.perPage}
+              value={config.perPage}
+              inputProps={{ inputMode: 'numeric' }}
+              onChange={(event) => set('perPage', event.target.value)}
+            />
+            {error && <Alert severity="warning">{error}</Alert>}
+          </Stack>
+          <Divider sx={{ my: 2 }} />
+          <Box>
+            <Typography variant="body2" color="text.secondary">
+              {copy.newDayHint}
+            </Typography>
+            <Button
+              type="button"
+              variant="outlined"
+              color="error"
+              onClick={() => setConfirming(true)}
+              sx={{ mt: 1 }}
+            >
+              {copy.newDay}
+            </Button>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{copy.cancel}</Button>
+          <Button type="submit" variant="contained">
+            {copy.save}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        title={copy.newDay}
+        message={copy.newDayConfirm(tally.entries.length)}
+        confirmLabel={copy.reset}
+        onConfirm={onNewDay}
+        onCancel={() => setConfirming(false)}
+      />
+    </>
+  );
+}

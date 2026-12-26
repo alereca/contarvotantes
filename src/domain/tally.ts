@@ -1,3 +1,5 @@
+import { copy } from '../copy';
+
 export const MAX_ELECTORS = 400;
 
 export interface Entry {
@@ -17,6 +19,18 @@ export interface Tally {
 }
 
 export type Change = { tally: Tally } | { error: string };
+
+export interface TallyConfig {
+  mesa: string;
+  electors: string;
+  perPage: string;
+}
+
+export const getConfig = ({ mesa, electors, perPage }: Tally): TallyConfig => ({
+  mesa,
+  electors: String(electors),
+  perPage: String(perPage),
+});
 
 export const emptyTally = (): Tally => ({
   version: 1,
@@ -52,6 +66,8 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
     mine.electors === base.electors ? theirs.electors : mine.electors;
   return {
     ...theirs,
+    mesa: mine.mesa === base.mesa ? theirs.mesa : mine.mesa,
+    perPage: mine.perPage === base.perPage ? theirs.perPage : mine.perPage,
     electors: Math.max(electors, highestOrden(entries)),
     entries,
   };
@@ -65,22 +81,20 @@ const parseDigits = (
   const trimmed = text.trim();
   if (/^\d+$/.test(trimmed)) return { value: Number(trimmed) };
   if (/^-?\d*[.,]\d+$/.test(trimmed)) return { error: notInteger };
-  return { error: 'Debe ingresar un número' };
+  return { error: copy.validation.digits };
 };
 
 export const addEntry = (tally: Tally, text: string, at: number): Change => {
-  const parsed = parseDigits(text, 'El número debe ser entero');
+  const parsed = parseDigits(text, copy.validation.orderInteger);
   if ('error' in parsed) return parsed;
   const orden = parsed.value;
-  if (orden < 1) return { error: 'El número debe ser al menos 1' };
+  if (orden < 1) return { error: copy.validation.orderMin };
   if (orden > tally.electors) {
-    return { error: `El número no debe ser mayor que ${tally.electors}` };
+    return { error: copy.validation.orderMax(tally.electors) };
   }
-  if (tally.entries.some((entry) => entry.orden === orden)) {
-    return {
-      error:
-        'Este número de orden ya fue ingresado, busque en la lista y borre el anterior o revise que sucedio',
-    };
+  const duplicate = tally.entries.find((entry) => entry.orden === orden);
+  if (duplicate) {
+    return { error: copy.duplicate(orden, duplicate.at) };
   }
   return { tally: { ...tally, entries: [{ orden, at }, ...tally.entries] } };
 };
@@ -93,20 +107,32 @@ export const removeEntry = (tally: Tally, orden: number): Change => ({
 });
 
 export const setElectors = (tally: Tally, text: string): Change => {
-  const parsed = parseDigits(text, 'El total debe ser entero');
+  const parsed = parseDigits(text, copy.validation.electorsInteger);
   if ('error' in parsed) return parsed;
   const electors = parsed.value;
-  if (electors < 1) return { error: 'El total debe ser al menos 1' };
+  if (electors < 1) return { error: copy.validation.electorsMin };
   if (electors > MAX_ELECTORS) {
-    return { error: `El total no debe ser mayor que ${MAX_ELECTORS}` };
+    return { error: copy.validation.electorsMax(MAX_ELECTORS) };
   }
   const highest = highestOrden(tally.entries);
   if (electors < highest) {
     return {
-      error: `El total no puede ser menor que ${highest}, el mayor número de orden ya ingresado`,
+      error: copy.validation.electorsBelowHighest(highest),
     };
   }
   return { tally: { ...tally, electors } };
+};
+
+export const updateConfig = (tally: Tally, config: TallyConfig): Change => {
+  const result = setElectors(tally, config.electors);
+  if ('error' in result) return result;
+  const perPage = Number(config.perPage.trim());
+  if (!/^\d+$/.test(config.perPage.trim()) || perPage < 1 || perPage > 100) {
+    return { error: copy.validation.perPage };
+  }
+  return {
+    tally: { ...result.tally, mesa: config.mesa.trim(), perPage },
+  };
 };
 
 export const startNewDay = (tally: Tally): Change => ({
