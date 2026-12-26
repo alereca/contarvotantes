@@ -7,7 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRegisterSW } from 'virtual:pwa-register/react';
@@ -887,6 +887,31 @@ describe('device handover', () => {
 });
 
 describe('storage write errors', () => {
+  it('does not publish a registration if its snapshot transaction aborts', async () => {
+    const { user } = setup();
+    await addOrder(user, '5');
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      ...args: Parameters<typeof put>
+    ) {
+      const request = put.apply(this, args);
+      this.transaction.abort();
+      return request;
+    });
+
+    await user.keyboard('6{Enter}');
+    expect(
+      await screen.findByText(/No se pudo coordinar el guardado/),
+    ).toBeInTheDocument();
+    expect(turnout(1, 350)).toBeInTheDocument();
+    expect(storedIds()).toEqual([5]);
+
+    await user.keyboard('{Escape}');
+    await addOrder(user, '7');
+    expect(storedIds()).toEqual([7, 5]);
+  });
+
   it('preserves the last saved tally and warns while writing fails', async () => {
     seedTally([5]);
     const setItem = vi

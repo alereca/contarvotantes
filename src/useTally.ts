@@ -56,13 +56,8 @@ export const useTally = () => {
     return () => window.removeEventListener('storage', onStorage);
   }, [sync]);
 
-  const save = (
-    store: TallyStore,
-    base: TallyStore,
-    persist: (store: TallyStore) => void,
-  ) => {
+  const publish = (store: TallyStore, base: TallyStore) => {
     const saved = saveStore(store);
-    if (saved) persist(store);
     sync({
       status: 'ok',
       store,
@@ -89,7 +84,9 @@ export const useTally = () => {
         sync(latest);
         return result.error;
       }
-      save(result.store, latest.base ?? latest.store, persist);
+      persist(result.store, () =>
+        publish(result.store, latest.base ?? latest.store),
+      );
       return null;
     }).catch(() => copy.writeUnavailable);
   };
@@ -113,7 +110,7 @@ export const useTally = () => {
         latest.raw === stored.raw
       ) {
         const store = singleMesaStore();
-        save(store, store, persist);
+        persist(store, () => publish(store, store));
       } else {
         sync(latest);
       }
