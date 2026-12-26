@@ -48,7 +48,7 @@ export default function CargarView({
   const percentage = Math.min(100, (voted / tally.electors) * 100);
   const orden = Number(value);
   const page =
-    orden >= 1 && orden <= tally.electors
+    /^\d+$/.test(value) && orden >= 1 && orden <= tally.electors
       ? padronPage(orden, tally.perPage)
       : null;
   const success = feedback && 'entry' in feedback ? feedback : undefined;
@@ -62,9 +62,9 @@ export default function CargarView({
     );
   }, []);
 
-  const addDigit = useCallback(
-    (digit: string) => {
-      edit((current) => current + digit);
+  const addCharacter = useCallback(
+    (character: string) => {
+      edit((current) => current + character);
     },
     [edit],
   );
@@ -107,8 +107,8 @@ export default function CargarView({
         return;
       }
       const control = event.target.closest('button, a, [role="button"]');
-      if (/^[0-9]$/.test(event.key)) {
-        addDigit(event.key);
+      if (/^[0-9.,]$/.test(event.key)) {
+        addCharacter(event.key);
         if (control) display.current?.focus({ preventScroll: true });
       } else if (event.key === 'Backspace') erase();
       else if (event.key === 'Escape') edit(() => '');
@@ -120,7 +120,7 @@ export default function CargarView({
 
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [addDigit, edit, erase, keyboardEnabled, register]);
+  }, [addCharacter, edit, erase, keyboardEnabled, register]);
 
   return (
     <Stack component="section" aria-labelledby={heading} spacing={2}>
@@ -242,7 +242,7 @@ export default function CargarView({
       </Paper>
       <NumericKeypad
         canRegister={Boolean(value)}
-        onDigit={addDigit}
+        onDigit={addCharacter}
         onErase={erase}
         onRegister={register}
       />

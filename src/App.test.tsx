@@ -523,12 +523,29 @@ describe('order number range', () => {
 });
 
 describe('strict digits', () => {
-  it('ignores keys other than digits and editing shortcuts on Cargar', async () => {
+  it('ignores unrelated keys on Cargar', async () => {
     const { user } = setup();
-    await user.keyboard('a.e-x{Enter}');
+    await user.keyboard('ae-x{Enter}');
     expect(orderDisplay()).toHaveTextContent('N° de orden');
     expect(turnout(0, 350)).toBeInTheDocument();
   });
+
+  it.each(['1.5', '1,5', '1.0'])(
+    'keeps %s visible and rejects it instead of registering a different number',
+    async (order) => {
+      const { user } = setup();
+      await user.keyboard(order);
+      expect(orderDisplay()).toHaveTextContent(order);
+      expect(screen.queryByText(/Padrón: pág\./)).not.toBeInTheDocument();
+
+      await user.keyboard('{Enter}');
+      expect(
+        screen.getByText('Ingresá un número de orden entero.'),
+      ).toBeInTheDocument();
+      expect(orderDisplay()).toHaveTextContent(order);
+      expect(storedIds()).toEqual([]);
+    },
+  );
 
   it.each([
     ['1e2', 'Ingresá un número.'],
