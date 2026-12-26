@@ -76,7 +76,29 @@ export const copy = {
   perPage: 'Electores por página',
   mesaField: 'Número de mesa',
   noMesa: 'Sin configurar',
-  summaryNote: 'Próximamente: gráficos por hora y exportación.',
+  hourlyTurnout: 'Participación por hora',
+  hour: (value: number) => String(value).padStart(2, '0'),
+  hourTurnout: (hour: number, count: number) =>
+    `${String(hour).padStart(2, '0')}:00, ${count} ${count === 1 ? 'votante' : 'votantes'}`,
+  noTimedEntries: 'Todavía no hay registros con hora para graficar.',
+  untimedEntries: (count: number) =>
+    count === 1
+      ? '1 registro sin hora se incluye en el total, pero no en el gráfico.'
+      : `${count} registros sin hora se incluyen en el total, pero no en el gráfico.`,
+  currentPace: 'Ritmo actual',
+  paceValue: (value: number) => `${decimal.format(value)} votantes/h`,
+  projection: 'Proyección a las 18:00',
+  projectedVoters: (value: number) =>
+    `${value} ${value === 1 ? 'votante' : 'votantes'}`,
+  shareSummary: 'Compartir resumen',
+  shareTime: (at: number) => `Actualizado a las ${time.format(at)}`,
+  summaryCopied: 'Resumen copiado. Pegalo en WhatsApp o donde quieras.',
+  summaryCopyError: 'No se pudo copiar el resumen.',
+  summaryExport: 'Respaldo y exportación',
+  downloadJson: 'Descargar JSON',
+  downloadCsv: 'Descargar CSV',
+  printSummary: 'Imprimir',
+  csvColumns: ['Número de orden', 'Página del padrón', 'Fecha y hora'],
   settingsHint: 'Ajustá los datos de tu mesa y del padrón.',
   wakeLock: 'Mantener pantalla encendida',
   wakeLockHint: 'Evitá que se apague mientras usás la app.',

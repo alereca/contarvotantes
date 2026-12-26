@@ -936,6 +936,153 @@ describe('navigation and initial views', () => {
   });
 });
 
+describe('turnout summary', () => {
+  const at = (hour: number) => new Date(2026, 9, 25, hour).getTime();
+  const fixedNow = () => vi.setSystemTime(at(12));
+  const shareApi = (share: Navigator['share'] | undefined) =>
+    vi.stubGlobal(
+      'navigator',
+      new Proxy(navigator, {
+        get(target, property) {
+          return property === 'share' ? share : Reflect.get(target, property);
+        },
+      }),
+    );
+
+  it('shows the hourly counts, legacy note, current pace and closing projection', async () => {
+    fixedNow();
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({
+        ...emptyTally(),
+        mesa: '1234',
+        entries: [
+          { orden: 3, at: at(10) },
+          { orden: 2, at: at(8) },
+          { orden: 1 },
+        ],
+      }),
+    );
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    const summary = within(
+      screen.getByRole('region', { name: 'Resumen de la jornada' }),
+    );
+    expect(
+      summary.getByRole('img', { name: /08:00, 1 votante; 09:00, 0 votantes/ }),
+    ).toBeInTheDocument();
+    expect(
+      summary.getByText(/1 registro sin hora se incluye/),
+    ).toBeInTheDocument();
+    expect(summary.getByText('0,3 votantes/h')).toBeInTheDocument();
+    expect(summary.getByText('5 votantes')).toBeInTheDocument();
+    expect(summary.getByText('0,9 %')).toBeInTheDocument();
+  });
+
+  it('shows an empty chart state for an all-legacy tally', async () => {
+    localStorage.setItem('ids', '[1,2]');
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    expect(
+      screen.getByText(/no hay registros con hora para graficar/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/2 registros sin hora se incluyen/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(2);
+  });
+
+  it('passes an Argentine Spanish summary to native share without copying', async () => {
+    fixedNow();
+    const share = vi.fn().mockResolvedValue(undefined);
+    shareApi(share);
+    const { user } = setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    await choose(user, 'Resumen');
+    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    expect(share).toHaveBeenCalledWith({
+      text: 'Resumen de la jornada\nVotaron 0 de 350 electores (0 %)\nActualizado a las 12:00',
+    });
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is unavailable', undefined],
+    ['fails', new DOMException('Unavailable', 'NotAllowedError')],
+  ])('copies and confirms when native share %s', async (_, error) => {
+    fixedNow();
+    shareApi(error ? vi.fn().mockRejectedValue(error) : undefined);
+    const { user } = setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    await choose(user, 'Resumen');
+    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining('Votaron 0'),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Resumen copiado/,
+    );
+  });
+
+  it('does not fall back to the clipboard when native sharing is cancelled', async () => {
+    shareApi(
+      vi.fn().mockRejectedValue(new DOMException('Cancelled', 'AbortError')),
+    );
+    const { user } = setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    await choose(user, 'Resumen');
+    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows an error if the clipboard is denied', async () => {
+    shareApi(undefined);
+    const { user } = setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(
+      new DOMException('Denied', 'NotAllowedError'),
+    );
+    await choose(user, 'Resumen');
+    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se pudo copiar el resumen.',
+    );
+  });
+
+  it('downloads the JSON and CSV with dated filenames and invokes print', async () => {
+    fixedNow();
+    const createObjectURL = vi.fn(() => 'blob:summary');
+    const revokeObjectURL = vi.fn();
+    const filenames: string[] = [];
+    vi.stubGlobal(
+      'URL',
+      Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }),
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      filenames.push(this.download);
+    });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    await user.click(screen.getByRole('button', { name: 'Descargar JSON' }));
+    await user.click(screen.getByRole('button', { name: 'Descargar CSV' }));
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(createObjectURL.mock.calls).toEqual([
+      [expect.objectContaining({ type: 'application/json' })],
+      [expect.objectContaining({ type: 'text/csv;charset=utf-8' })],
+    ]);
+    expect(filenames).toEqual([
+      'contarvotantes-2026-10-25.json',
+      'contarvotantes-2026-10-25.csv',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Imprimir' }));
+    expect(print).toHaveBeenCalledOnce();
+  });
+});
+
 describe('interactive padrón grid', () => {
   it('registers a missing voter from a cell and supports Undo', async () => {
     const { user } = setup();

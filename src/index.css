@@ -6,3 +6,39 @@ body {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+@media print {
+  body:has(.print-summary),
+  .print-summary {
+    background: white !important;
+  }
+
+  body:has(.print-summary) .no-print {
+    display: none !important;
+  }
+
+  .print-summary-container:has(.print-summary) {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .print-summary-layout:has(.print-summary) {
+    display: block !important;
+  }
+
+  .print-summary {
+    border: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .print-summary,
+  .print-summary * {
+    color: #111 !important;
+    border-color: #aaa !important;
+  }
+
+  .print-summary .MuiCircularProgress-root[aria-hidden='true'] circle {
+    stroke: #ddd !important;
+  }
+}
