@@ -91,14 +91,11 @@ export const previewHandoverMerge = (target: Tally, incoming: Tally) => {
   }
   let newCount = 0;
   let existingCount = 0;
-  let earliestUpdatedCount = 0;
   for (const [orden, entry] of uniqueIncoming) {
     const previous = entries.get(orden);
     if (previous) {
       existingCount++;
-      const earliest = earliestEntry(previous, entry);
-      if (earliest !== previous) earliestUpdatedCount++;
-      entries.set(orden, earliest);
+      entries.set(orden, earliestEntry(previous, entry));
     } else {
       newCount++;
       entries.set(orden, entry);
@@ -118,7 +115,6 @@ export const previewHandoverMerge = (target: Tally, incoming: Tally) => {
   return {
     newCount,
     existingCount,
-    earliestUpdatedCount,
     incomingMesa: incoming.mesa,
     mesaMismatch: Boolean(
       target.mesa && incoming.mesa && target.mesa !== incoming.mesa,
