@@ -208,7 +208,7 @@ export const removeEntry = (tally: Tally, orden: number): Change => ({
   },
 });
 
-export const setElectors = (tally: Tally, text: string): Change => {
+const setElectors = (tally: Tally, text: string): Change => {
   const parsed = parseDigits(text, copy.validation.electorsInteger);
   if ('error' in parsed) return parsed;
   const electors = parsed.value;
