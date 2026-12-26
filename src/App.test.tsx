@@ -1190,7 +1190,7 @@ describe('strict digits', () => {
 
       await user.keyboard('{Enter}');
       expect(
-        screen.getByText('Ingresá un número de orden entero.'),
+        await screen.findByText('Ingresá un número de orden entero.'),
       ).toBeInTheDocument();
       expect(orderDisplay()).toHaveTextContent(order);
       expect(storedIds()).toEqual([]);
