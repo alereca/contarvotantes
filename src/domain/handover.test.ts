@@ -115,7 +115,6 @@ describe('handover merge', () => {
     ).toEqual({
       newCount: 1,
       existingCount: 4,
-      earliestUpdatedCount: 2,
       outOfRangeCount: 1,
       highestOutOfRange: 9,
       incomingMesa: incoming.mesa,
@@ -154,7 +153,6 @@ describe('handover merge', () => {
     expect(previewHandoverMerge(target, emptyTally())).toEqual({
       newCount: 0,
       existingCount: 0,
-      earliestUpdatedCount: 0,
       outOfRangeCount: 0,
       highestOutOfRange: 0,
       incomingMesa: '',

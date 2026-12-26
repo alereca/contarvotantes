@@ -93,7 +93,6 @@ export const previewHandoverMerge = (
   }
   let newCount = 0;
   let existingCount = 0;
-  let earliestUpdatedCount = 0;
   let outOfRangeCount = 0;
   let highestOutOfRange = 0;
   for (const [orden, entry] of uniqueIncoming) {
@@ -105,9 +104,7 @@ export const previewHandoverMerge = (
     const previous = entries.get(orden);
     if (previous) {
       existingCount++;
-      const earliest = earliestEntry(previous, entry);
-      if (earliest !== previous) earliestUpdatedCount++;
-      entries.set(orden, earliest);
+      entries.set(orden, earliestEntry(previous, entry));
     } else {
       newCount++;
       entries.set(orden, entry);
@@ -126,7 +123,6 @@ export const previewHandoverMerge = (
   return {
     newCount,
     existingCount,
-    earliestUpdatedCount,
     outOfRangeCount,
     highestOutOfRange,
     incomingMesa: incoming.mesa,
