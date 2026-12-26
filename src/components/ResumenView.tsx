@@ -406,6 +406,7 @@ export default function ResumenView({
         autoHideDuration={5000}
         onClose={() => setNotice(null)}
         sx={{
+          pointerEvents: 'none',
           bottom: { xs: 'calc(72px + env(safe-area-inset-bottom))', md: 24 },
         }}
       >

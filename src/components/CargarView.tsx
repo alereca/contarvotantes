@@ -169,7 +169,10 @@ export default function CargarView({
                 px: 0.75,
                 borderRadius: 1,
                 bgcolor: (theme) => alpha(theme.palette.success.main, 0.1),
-                color: 'success.main',
+                color: (theme) =>
+                  theme.palette.mode === 'dark'
+                    ? theme.palette.success.main
+                    : theme.palette.success.dark,
               }}
             >
               {copy.percent(percentage)}

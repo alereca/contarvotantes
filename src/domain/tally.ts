@@ -255,12 +255,30 @@ export const startNewDay = (tally: Tally): Change => ({
   tally: { ...tally, entries: [] },
 });
 
+const mesaNumberKey = (name: string) => name.trim().replace(/^0+(?=\d+$)/, '');
+
+const duplicateMesaError = (
+  store: TallyStore,
+  name: string,
+  exceptId?: string,
+) =>
+  store.mesas.some(
+    ({ id, tally }) =>
+      id !== exceptId && mesaNumberKey(tally.mesa) === mesaNumberKey(name),
+  )
+    ? name
+      ? copy.mesas.duplicateNumber
+      : copy.mesas.numberRequired
+    : null;
+
 export const createMesa = (
   store: TallyStore,
   config: TallyConfig,
 ): StoreChange => {
   const result = updateConfig(emptyTally(), config);
   if ('error' in result) return result;
+  const duplicate = duplicateMesaError(store, result.tally.mesa);
+  if (duplicate) return { error: duplicate };
   const id = crypto.randomUUID();
   return {
     store: {
@@ -287,8 +305,13 @@ export const updateActiveTally = (
   store: TallyStore,
   change: (tally: Tally) => Change,
 ): StoreChange => {
-  const result = change(getActiveMesa(store).tally);
+  const active = getActiveMesa(store);
+  const result = change(active.tally);
   if ('error' in result) return result;
+  if (result.tally.mesa !== active.tally.mesa) {
+    const duplicate = duplicateMesaError(store, result.tally.mesa, active.id);
+    if (duplicate) return { error: duplicate };
+  }
   const mesas = store.mesas.map((mesa) =>
     mesa.id === store.activeId ? { ...mesa, tally: result.tally } : mesa,
   );

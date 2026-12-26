@@ -18,6 +18,7 @@ import {
   Chip,
   Container,
   CssBaseline,
+  GlobalStyles,
   IconButton,
   Snackbar,
   Stack,
@@ -102,6 +103,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   const [showHandover, setShowHandover] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Mesa | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Entry | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<Entry | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ orden: number } | null>(
     null,
   );
@@ -176,6 +178,14 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
         : { tally: current },
     );
     if (error) setNotice({ message: error, severity: 'error' });
+  };
+
+  const confirmRemoval = async () => {
+    if (!removeTarget) return;
+    setPendingRemoval(removeTarget);
+    setRemoveTarget(null);
+    await removeExact(removeTarget);
+    setPendingRemoval((current) => (current === removeTarget ? null : current));
   };
 
   const saveConfig = async (config: Partial<TallyConfig>) => {
@@ -466,6 +476,9 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                       key={`${activeMesa.id}-${day}`}
                       tally={activeMesa.tally}
                       focusRequest={focusRequest}
+                      removingOrden={
+                        (removeTarget ?? pendingRemoval)?.orden ?? null
+                      }
                       onRegister={register}
                       onUndo={removeExact}
                       onRemove={setRemoveTarget}
@@ -475,6 +488,16 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
               </Stack>
             )}
           </Box>
+          {!desktop && (
+            <GlobalStyles
+              styles={{
+                html: {
+                  scrollPaddingBottom:
+                    'calc(80px + env(safe-area-inset-bottom))',
+                },
+              }}
+            />
+          )}
           {!desktop && (
             <BottomNavigation
               className="no-print"
@@ -582,10 +605,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                 : copy.removeMessage(removeTarget.orden)
             }
             confirmLabel={copy.remove}
-            onConfirm={() => {
-              if (removeTarget !== null) void removeExact(removeTarget);
-              setRemoveTarget(null);
-            }}
+            onConfirm={() => void confirmRemoval()}
             onCancel={() => setRemoveTarget(null)}
           />
           <Snackbar
