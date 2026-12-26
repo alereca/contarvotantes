@@ -22,9 +22,9 @@ import ConfirmDialog from './ConfirmDialog';
 
 interface SettingsDialogProps {
   tally: Tally;
-  onSave: (config: Partial<TallyConfig>) => string | null;
+  onSave: (config: Partial<TallyConfig>) => Promise<string | null>;
   onClose: () => void;
-  onNewDay: () => void;
+  onNewDay: () => Promise<void>;
   multipleMesas: boolean;
   onOpenMesas: () => void;
   onDeleteMesa: () => void;
@@ -49,6 +49,7 @@ export default function SettingsDialog({
   const [config, setConfig] = useState(initialConfig);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
   const heading = useId();
   const description = useId();
   const wakeLockHint = useId();
@@ -58,14 +59,17 @@ export default function SettingsDialog({
     setError(null);
   };
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     const changes: Partial<TallyConfig> = {};
     for (const field of ['mesa', 'electors', 'perPage'] as const) {
       if (config[field] !== initialConfig[field])
         changes[field] = config[field];
     }
-    setError(onSave(changes));
+    setSaving(true);
+    setError(await onSave(changes));
+    setSaving(false);
   };
 
   return (
@@ -180,7 +184,7 @@ export default function SettingsDialog({
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>{copy.cancel}</Button>
-          <Button type="submit" variant="contained">
+          <Button type="submit" variant="contained" disabled={saving}>
             {copy.save}
           </Button>
         </DialogActions>
@@ -190,7 +194,10 @@ export default function SettingsDialog({
         title={copy.newDay}
         message={copy.newDayConfirm(tally.entries.length)}
         confirmLabel={copy.reset}
-        onConfirm={onNewDay}
+        onConfirm={() => {
+          setConfirming(false);
+          void onNewDay();
+        }}
         onCancel={() => setConfirming(false)}
       />
     </>

@@ -1,12 +1,6 @@
 import { copy } from '../copy';
 import { isTally, isTallyStore } from './storage';
-import {
-  earliestEntry,
-  highestOrden,
-  MAX_ELECTORS,
-  type Entry,
-  type Tally,
-} from './tally';
+import { earliestEntry, MAX_ELECTORS, type Entry, type Tally } from './tally';
 
 const prefix = 'CV1:';
 
@@ -79,7 +73,15 @@ export const parseHandoverInput = (
   return { error: copy.handover.invalid };
 };
 
-export const previewHandoverMerge = (target: Tally, incoming: Tally) => {
+export interface HandoverOptions {
+  expandElectors?: boolean;
+}
+
+export const previewHandoverMerge = (
+  target: Tally,
+  incoming: Tally,
+  { expandElectors = false }: HandoverOptions = {},
+) => {
   const entries = new Map(target.entries.map((entry) => [entry.orden, entry]));
   const uniqueIncoming = new Map<number, Entry>();
   for (const entry of incoming.entries) {
@@ -92,7 +94,14 @@ export const previewHandoverMerge = (target: Tally, incoming: Tally) => {
   let newCount = 0;
   let existingCount = 0;
   let earliestUpdatedCount = 0;
+  let outOfRangeCount = 0;
+  let highestOutOfRange = 0;
   for (const [orden, entry] of uniqueIncoming) {
+    if (orden > target.electors) {
+      outOfRangeCount++;
+      highestOutOfRange = Math.max(highestOutOfRange, orden);
+      if (!expandElectors || orden > MAX_ELECTORS) continue;
+    }
     const previous = entries.get(orden);
     if (previous) {
       existingCount++;
@@ -109,16 +118,17 @@ export const previewHandoverMerge = (target: Tally, incoming: Tally) => {
   );
   const merged: Tally = {
     ...target,
-    electors: Math.min(
-      MAX_ELECTORS,
-      Math.max(target.electors, highestOrden(mergedEntries)),
-    ),
+    electors: expandElectors
+      ? Math.max(target.electors, Math.min(MAX_ELECTORS, highestOutOfRange))
+      : target.electors,
     entries: mergedEntries,
   };
   return {
     newCount,
     existingCount,
     earliestUpdatedCount,
+    outOfRangeCount,
+    highestOutOfRange,
     incomingMesa: incoming.mesa,
     mesaMismatch: Boolean(
       target.mesa && incoming.mesa && target.mesa !== incoming.mesa,
@@ -127,5 +137,8 @@ export const previewHandoverMerge = (target: Tally, incoming: Tally) => {
   };
 };
 
-export const mergeHandover = (target: Tally, incoming: Tally): Tally =>
-  previewHandoverMerge(target, incoming).merged;
+export const mergeHandover = (
+  target: Tally,
+  incoming: Tally,
+  options?: HandoverOptions,
+): Tally => previewHandoverMerge(target, incoming, options).merged;
