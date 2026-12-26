@@ -22,9 +22,9 @@ export type Registration =
 interface CargarViewProps {
   tally: Tally;
   keyboardEnabled: boolean;
-  onRegister: (value: string) => Registration;
+  onRegister: (value: string) => Promise<Registration>;
   onUndo: (entry: Entry) => void;
-  onRemove: (orden: number) => void;
+  onRemove: (entry: Entry) => void;
   onRemoveDuplicate: (entry: Entry) => void;
   onView: (orden: number) => void;
 }
@@ -40,6 +40,7 @@ export default function CargarView({
 }: CargarViewProps) {
   const [value, setValue] = useState('');
   const [feedback, setFeedback] = useState<Registration>();
+  const [registering, setRegistering] = useState(false);
   const heading = useId();
   const orderLabel = useId();
   const display = useRef<HTMLOutputElement>(null);
@@ -55,12 +56,16 @@ export default function CargarView({
   const error = feedback && 'error' in feedback ? feedback : undefined;
   const duplicate = error?.duplicate;
 
-  const edit = useCallback((transform: (current: string) => string) => {
-    setValue(transform);
-    setFeedback((current) =>
-      current && 'error' in current ? undefined : current,
-    );
-  }, []);
+  const edit = useCallback(
+    (transform: (current: string) => string) => {
+      if (registering) return;
+      setValue(transform);
+      setFeedback((current) =>
+        current && 'error' in current ? undefined : current,
+      );
+    },
+    [registering],
+  );
 
   const addCharacter = useCallback(
     (character: string) => {
@@ -73,15 +78,17 @@ export default function CargarView({
     edit((current) => current.slice(0, -1));
   }, [edit]);
 
-  const register = useCallback(() => {
-    if (!value) return;
-    const result = onRegister(value);
+  const register = useCallback(async () => {
+    if (!value || registering) return;
+    setRegistering(true);
+    const result = await onRegister(value);
+    setRegistering(false);
     setFeedback(result);
     if ('entry' in result) {
       setValue('');
       navigator.vibrate?.(15);
     }
-  }, [onRegister, value]);
+  }, [onRegister, registering, value]);
 
   useEffect(() => {
     if (!success) return;
@@ -113,7 +120,7 @@ export default function CargarView({
       } else if (event.key === 'Backspace') erase();
       else if (event.key === 'Escape') edit(() => '');
       else if (event.key === 'Enter' && !control) {
-        if (!event.repeat) register();
+        if (!event.repeat) void register();
       } else return;
       event.preventDefault();
     };
@@ -241,10 +248,10 @@ export default function CargarView({
         </Stack>
       </Paper>
       <NumericKeypad
-        canRegister={Boolean(value)}
+        canRegister={Boolean(value) && !registering}
         onDigit={addCharacter}
         onErase={erase}
-        onRegister={register}
+        onRegister={() => void register()}
       />
       <Box
         aria-live="polite"

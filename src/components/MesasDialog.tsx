@@ -32,8 +32,8 @@ interface MesasDialogProps {
   store: TallyStore;
   adding: boolean;
   onClose: () => void;
-  onSelect: (id: string) => string | null;
-  onCreate: (config: TallyConfig) => string | null;
+  onSelect: (id: string) => Promise<string | null>;
+  onCreate: (config: TallyConfig) => Promise<string | null>;
   onDelete: (mesa: Mesa) => void;
 }
 
@@ -49,10 +49,18 @@ export default function MesasDialog({
   const [showForm, setShowForm] = useState(adding);
   const [config, setConfig] = useState(() => getConfig(emptyTally()));
   const [error, setError] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
+
+  const change = async (operation: () => Promise<string | null>) => {
+    if (changing) return;
+    setChanging(true);
+    setError(await operation());
+    setChanging(false);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setError(onCreate(config));
+    void change(() => onCreate(config));
   };
 
   return (
@@ -92,7 +100,8 @@ export default function MesasDialog({
                 <ListItemButton
                   selected={active}
                   aria-current={active ? 'true' : undefined}
-                  onClick={() => setError(onSelect(id))}
+                  disabled={changing}
+                  onClick={() => void change(() => onSelect(id))}
                   sx={{ gap: 1, borderRadius: 1 }}
                 >
                   <ListItemText
@@ -136,7 +145,7 @@ export default function MesasDialog({
               />
             ))}
             <Box>
-              <Button type="submit" variant="contained">
+              <Button type="submit" variant="contained" disabled={changing}>
                 {copy.mesas.create}
               </Button>
             </Box>

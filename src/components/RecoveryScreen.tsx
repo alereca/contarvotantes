@@ -1,11 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Container, Paper, TextField, Typography } from '@mui/material';
+import {
+  Alert,
+  Button,
+  Container,
+  Paper,
+  TextField,
+  Typography,
+} from '@mui/material';
 import { copy } from '../copy';
 import ConfirmDialog from './ConfirmDialog';
 
 interface RecoveryScreenProps {
   raw: string;
-  onStartOver: () => void;
+  onStartOver: () => Promise<string | null>;
   updateBanner: ReactNode;
 }
 
@@ -15,6 +22,15 @@ const RecoveryScreen: React.FC<RecoveryScreenProps> = ({
   updateBanner,
 }) => {
   const [confirming, setConfirming] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reset = async () => {
+    setConfirming(false);
+    setResetting(true);
+    setError(await onStartOver());
+    setResetting(false);
+  };
 
   return (
     <Container component="main" maxWidth="sm" sx={{ py: { xs: 2, md: 4 } }}>
@@ -24,6 +40,7 @@ const RecoveryScreen: React.FC<RecoveryScreenProps> = ({
           {copy.recovery.title}
         </Typography>
         <Typography gutterBottom>{copy.recovery.hint}</Typography>
+        {error && <Alert severity="error">{error}</Alert>}
         <TextField
           value={raw}
           label={copy.recovery.data}
@@ -36,6 +53,7 @@ const RecoveryScreen: React.FC<RecoveryScreenProps> = ({
         <Button
           variant="contained"
           color="error"
+          disabled={resetting}
           onClick={() => setConfirming(true)}
         >
           {copy.recovery.startOver}
@@ -45,7 +63,7 @@ const RecoveryScreen: React.FC<RecoveryScreenProps> = ({
           title={copy.recovery.startOver}
           message={copy.recovery.confirm}
           confirmLabel={copy.reset}
-          onConfirm={onStartOver}
+          onConfirm={() => void reset()}
           onCancel={() => setConfirming(false)}
         />
       </Paper>
