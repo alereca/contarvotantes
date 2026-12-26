@@ -1,3 +1,3 @@
 # contarvotantes
 
-Web app para ayudar en la fiscalizacion previo al conteo de votos (de 8am a 6pmm)
+Web app para ayudar en la fiscalización previo al conteo de votos (registra votantes sin restricción horaria; el resumen horario toma 08:00 a 18:00 como referencia y proyección de cierre).
