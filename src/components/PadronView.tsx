@@ -25,6 +25,7 @@ import {
   padronPage,
   padronPageCount,
   padronPageRange,
+  sameEntry,
   type Entry,
   type Tally,
 } from '../domain/tally';
@@ -36,9 +37,9 @@ interface PadronViewProps {
   tally: Tally;
   focusRequest: { orden: number } | null;
   removingOrden: number | null;
-  onRegister: (value: string) => Registration;
+  onRegister: (value: string) => Promise<Registration>;
   onUndo: (entry: Entry) => void;
-  onRemove: (orden: number) => void;
+  onRemove: (entry: Entry) => void;
 }
 
 export default function PadronView({
@@ -71,6 +72,9 @@ export default function PadronView({
     entry: Entry;
     page: number;
   } | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(
+    null,
+  );
 
   if (focusRequest !== handledFocus) {
     setHandledFocus(focusRequest);
@@ -100,8 +104,10 @@ export default function PadronView({
 
   const activeRegistration =
     recentRegistration &&
-    entriesByOrden.get(recentRegistration.entry.orden)?.at ===
-      recentRegistration.entry.at
+    sameEntry(
+      entriesByOrden.get(recentRegistration.entry.orden),
+      recentRegistration.entry,
+    )
       ? recentRegistration
       : null;
 
@@ -156,7 +162,7 @@ export default function PadronView({
       filterGroup.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
     destination?.focus({ preventScroll: true });
     destination?.scrollIntoView?.({ block: 'nearest' });
-  }, [removingOrden, visibleOrders]);
+  }, [recentRegistration, removingOrden, visibleOrders]);
 
   useEffect(() => {
     if (!recentRegistration) return;
@@ -194,20 +200,28 @@ export default function PadronView({
     setHighlightedOrden(null);
   };
 
-  const handleCellClick = (orden: number, cell: HTMLButtonElement) => {
+  const handleCellClick = async (orden: number, cell: HTMLButtonElement) => {
+    setRegistrationError(null);
     const focused = cell === document.activeElement;
-    if (entriesByOrden.has(orden)) {
+    const entry = entriesByOrden.get(orden);
+    if (entry) {
       if (focused) pendingCellFocus.current = orden;
-      onRemove(orden);
+      onRemove(entry);
       return;
     }
-    const result = onRegister(String(orden));
+    const result = await onRegister(String(orden));
     if ('entry' in result) {
-      if (focused) pendingCellFocus.current = orden;
+      if (
+        focused &&
+        (cell === document.activeElement ||
+          (!cell.isConnected && document.activeElement === document.body))
+      ) {
+        pendingCellFocus.current = orden;
+      }
       setRecentRegistration(result);
       setHighlightedOrden(orden);
       navigator.vibrate?.(15);
-    }
+    } else setRegistrationError(result.error);
   };
 
   const filters: { value: Filter; label: string; count: number }[] = [
@@ -349,6 +363,9 @@ export default function PadronView({
             </Alert>
           )}
         </Box>
+        {registrationError && (
+          <Alert severity="error">{registrationError}</Alert>
+        )}
 
         <Stack
           direction="row"
@@ -464,7 +481,7 @@ export default function PadronView({
                       }
                     }}
                     onClick={(event) =>
-                      handleCellClick(orden, event.currentTarget)
+                      void handleCellClick(orden, event.currentTarget)
                     }
                     data-orden={orden}
                     aria-label={

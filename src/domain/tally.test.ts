@@ -180,6 +180,13 @@ describe('mergeStore', () => {
     );
   });
 
+  it('preserves a selection elsewhere while merging an unsaved registration', () => {
+    const updated = mesa('a', [3, 1]);
+    expect(mergeStore(base, store('a', updated, b), store('b', a, b))).toEqual(
+      store('b', updated, b),
+    );
+  });
+
   it('retains a mesa when deletions in the two tabs would leave none', () => {
     expect(mergeStore(base, store('a', a), store('b', b))).toEqual(
       store('b', b),

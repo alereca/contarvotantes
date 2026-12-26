@@ -4,8 +4,9 @@ export const MAX_ELECTORS = 400;
 
 export interface Entry {
   orden: number;
-  /** Epoch milliseconds; missing for entries migrated from the old format. */
+  /** Epoch milliseconds; missing for untimed entries. */
   at?: number;
+  id?: string;
 }
 
 export interface Tally {
@@ -89,6 +90,9 @@ export const turnoutPercentage = ({ entries, electors }: Tally) =>
 export const earliestEntry = (a: Entry, b: Entry): Entry =>
   b.at !== undefined && (a.at === undefined || b.at < a.at) ? b : a;
 
+export const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
+  a?.orden === b.orden && a.at === b.at && a.id === b.id;
+
 /** Three-way merge: applies what `mine` changed since `base` onto `theirs`. */
 export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
   const byOrden = ({ entries }: Tally) =>
@@ -99,13 +103,16 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
       ({ orden }) => !before.has(orden) && !saved.has(orden),
     ),
     ...theirs.entries
-      .filter(({ orden }) => !before.has(orden) || kept.has(orden))
+      .filter((entry) => {
+        const previous = before.get(entry.orden);
+        return !sameEntry(previous, entry) || kept.has(entry.orden);
+      })
       .map((entry) => {
         const local = kept.get(entry.orden);
         if (!local) return entry;
         const previous = before.get(entry.orden);
-        if (previous && local.at === previous.at) return entry;
-        if (previous && entry.at === previous.at) return local;
+        if (sameEntry(previous, local)) return entry;
+        if (sameEntry(previous, entry)) return local;
         return earliestEntry(entry, local);
       }),
   ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
@@ -145,10 +152,13 @@ export const mergeStore = (
     ...mine.mesas.filter(({ id }) => !before.has(id) && !saved.has(id)),
   );
   if (!mesas.length) mesas.push(getActiveMesa(theirs));
+  const activeIds =
+    mine.activeId === base.activeId
+      ? [theirs.activeId, mine.activeId]
+      : [mine.activeId, theirs.activeId];
   const activeId =
-    [mine.activeId, theirs.activeId].find((active) =>
-      mesas.some(({ id }) => active === id),
-    ) ?? mesas[0].id;
+    activeIds.find((active) => mesas.some(({ id }) => active === id)) ??
+    mesas[0].id;
   return { version: 2, activeId, mesas };
 };
 
@@ -163,7 +173,12 @@ const parseDigits = (
   return { error: copy.validation.digits };
 };
 
-export const addEntry = (tally: Tally, text: string, at: number): Change => {
+export const addEntry = (
+  tally: Tally,
+  text: string,
+  at: number,
+  id?: string,
+): Change => {
   const parsed = parseDigits(text, copy.validation.orderInteger);
   if ('error' in parsed) return parsed;
   const orden = parsed.value;
@@ -175,7 +190,15 @@ export const addEntry = (tally: Tally, text: string, at: number): Change => {
   if (duplicate) {
     return { error: copy.duplicate(orden, duplicate.at) };
   }
-  return { tally: { ...tally, entries: [{ orden, at }, ...tally.entries] } };
+  return {
+    tally: {
+      ...tally,
+      entries: [
+        { orden, at, ...(id === undefined ? {} : { id }) },
+        ...tally.entries,
+      ],
+    },
+  };
 };
 
 export const removeEntry = (tally: Tally, orden: number): Change => ({

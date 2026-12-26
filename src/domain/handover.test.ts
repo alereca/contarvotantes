@@ -110,16 +110,43 @@ describe('handover merge', () => {
         { orden: 4, at: 0 },
       ],
     };
-    expect(previewHandoverMerge(target, backup)).toEqual({
+    expect(
+      previewHandoverMerge(target, backup, { expandElectors: true }),
+    ).toEqual({
       newCount: 1,
       existingCount: 4,
       earliestUpdatedCount: 2,
+      outOfRangeCount: 1,
+      highestOutOfRange: 9,
       incomingMesa: incoming.mesa,
       mesaMismatch: true,
       merged,
     });
-    expect(mergeHandover(target, backup)).toEqual(merged);
+    expect(mergeHandover(target, backup, { expandElectors: true })).toEqual(
+      merged,
+    );
     expect(target.entries).toHaveLength(4);
+  });
+
+  it('counts unique out-of-range orders, but imports only in-range orders by default', () => {
+    const target = { ...emptyTally(), electors: 200 };
+    const entries = [
+      { orden: 329, at: 10 },
+      { orden: 329, at: 20 },
+      { orden: 201 },
+      { orden: 12 },
+    ];
+    const incoming = { ...emptyTally(), entries };
+    expect(previewHandoverMerge(target, incoming)).toMatchObject({
+      newCount: 1,
+      existingCount: 0,
+      outOfRangeCount: 2,
+      highestOutOfRange: 329,
+    });
+    expect(mergeHandover(target, incoming)).toEqual({
+      ...target,
+      entries: [{ orden: 12 }],
+    });
   });
 
   it('supports an empty backup, without a mismatch for an unnamed mesa', () => {
@@ -128,6 +155,8 @@ describe('handover merge', () => {
       newCount: 0,
       existingCount: 0,
       earliestUpdatedCount: 0,
+      outOfRangeCount: 0,
+      highestOutOfRange: 0,
       incomingMesa: '',
       mesaMismatch: false,
       merged: target,
