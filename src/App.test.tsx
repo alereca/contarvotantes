@@ -403,8 +403,16 @@ describe('duplicate order numbers', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByRole('listitem')).toHaveFocus();
-    expect(screen.getByRole('listitem')).toHaveTextContent('N° 214');
+    const padron = screen.getByRole('region', { name: 'Padrón' });
+    expect(
+      within(padron).getByRole('heading', { name: 'Pág. 7 de 11' }),
+    ).toBeInTheDocument();
+    const cell = within(padron).getByRole('button', {
+      name: 'N° 214, votó a las 10:42. Quitar',
+    });
+    expect(cell).toHaveFocus();
+    expect(cell).toHaveAttribute('data-highlighted', 'true');
+    expect(cell).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('lets Quitar remove the duplicate while keeping the draft', async () => {
@@ -868,33 +876,39 @@ describe('configuration', () => {
 });
 
 describe('navigation and initial views', () => {
-  it('limits Cargar to six and shows all registrations grouped by page in Padrón', async () => {
+  it('limits Cargar to six and shows the interactive grid by page in Padrón', async () => {
     localStorage.setItem('ids', '[64,35,33,25,24,12,6]');
     const { user } = setup();
     expect(recentRows()).toHaveLength(6);
     await choose(user, 'Padrón');
-    const padron = screen.getByRole('region', { name: 'Registros por página' });
-    expect(within(padron).getAllByRole('listitem')).toHaveLength(7);
+    const padron = screen.getByRole('region', { name: 'Padrón' });
     expect(
-      within(padron).getByRole('heading', { name: 'Página 1' }),
+      within(padron).getByRole('heading', { name: 'Pág. 1 de 11' }),
     ).toBeInTheDocument();
-    expect(
-      within(padron).getByRole('heading', { name: 'Página 2' }),
-    ).toBeInTheDocument();
+    expect(within(padron).getByText('4/32 votaron')).toBeInTheDocument();
+    expect(within(padron).getAllByRole('listitem')).toHaveLength(32);
+
     await user.click(
-      within(padron).getByRole('button', { name: 'Quitar N° 6' }),
+      within(padron).getByRole('button', { name: 'N° 6, votó. Quitar' }),
     );
     await user.click(screen.getByRole('button', { name: 'Quitar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(within(padron).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(padron).getByText('3/32 votaron')).toBeInTheDocument();
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Página siguiente' }),
+    );
+    expect(
+      within(padron).getByRole('heading', { name: 'Pág. 2 de 11' }),
+    ).toBeInTheDocument();
+    expect(within(padron).getByText('3/32 votaron')).toBeInTheDocument();
   });
 
-  it('shows the empty padrón and a zero participation summary', async () => {
+  it('shows the empty padrón page turnout and a zero participation summary', async () => {
     const { user } = setup();
     await choose(user, 'Padrón');
-    expect(
-      screen.getByText('Todavía no hay números registrados en el padrón.'),
-    ).toBeInTheDocument();
+    const padron = screen.getByRole('region', { name: 'Padrón' });
+    expect(within(padron).getByText('0/32 votaron')).toBeInTheDocument();
     await user.keyboard('7{Enter}');
     await choose(user, 'Resumen');
     expect(
@@ -918,9 +932,165 @@ describe('navigation and initial views', () => {
     expect(
       screen.getByRole('heading', { name: 'Resumen de la jornada' }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Padrón' })).toBeInTheDocument();
+  });
+});
+
+describe('interactive padrón grid', () => {
+  it('registers a missing voter from a cell and supports Undo', async () => {
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    const padron = screen.getByRole('region', { name: 'Padrón' });
+
+    const cell = within(padron).getByRole('button', {
+      name: 'N° 5, sin votar. Registrar',
+    });
+    await user.click(cell);
+
+    expect(storedIds()).toEqual([5]);
     expect(
-      screen.getByRole('heading', { name: 'Registros por página' }),
+      within(padron).getByText('N° 5 registrado · pág. 1'),
     ).toBeInTheDocument();
+    expect(within(padron).getByText('1/32 votaron')).toBeInTheDocument();
+    expect(
+      within(padron).getByRole('button', { name: /N° 5, votó.*Quitar/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(padron).getByRole('button', { name: 'Deshacer' }));
+    expect(storedIds()).toEqual([]);
+    expect(within(padron).getByText('0/32 votaron')).toBeInTheDocument();
+    expect(
+      within(padron).getByRole('button', {
+        name: 'N° 5, sin votar. Registrar',
+      }),
+    ).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('filters by Todos, Votaron, and Faltan and shows empty-page messages', async () => {
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({
+        ...emptyTally(),
+        electors: 4,
+        perPage: 2,
+        entries: [
+          { orden: 1, at: new Date(2026, 0, 1, 9, 0).getTime() },
+          { orden: 2, at: new Date(2026, 0, 1, 9, 15).getTime() },
+        ],
+      }),
+    );
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    const padron = screen.getByRole('region', { name: 'Padrón' });
+
+    expect(
+      within(padron).getByRole('button', { name: 'Todos (4)' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(within(padron).getAllByRole('listitem')).toHaveLength(2);
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Faltan (2)' }),
+    );
+    expect(
+      within(padron).getByText('Ya votaron todos en esta página.'),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Página siguiente' }),
+    );
+    expect(within(padron).getAllByRole('listitem')).toHaveLength(2);
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Votaron (2)' }),
+    );
+    expect(
+      within(padron).getByText('Nadie votó todavía en esta página.'),
+    ).toBeInTheDocument();
+  });
+
+  it('searches and jumps directly to an order number, resetting conflicting filters', async () => {
+    localStorage.setItem('ids', '[12]');
+    const { user } = setup();
+    await choose(user, 'Padrón');
+    const padron = screen.getByRole('region', { name: 'Padrón' });
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Votaron (1)' }),
+    );
+    const search = within(padron).getByRole('textbox', {
+      name: 'Buscar número de orden',
+    });
+    await user.type(search, '214');
+
+    expect(
+      within(padron).getByRole('heading', { name: 'Pág. 7 de 11' }),
+    ).toBeInTheDocument();
+    expect(
+      within(padron).getByRole('button', { name: 'Todos (350)' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    const cell = within(padron).getByRole('button', {
+      name: 'N° 214, sin votar. Registrar',
+    });
+    expect(cell).toHaveAttribute('data-highlighted', 'true');
+
+    await user.clear(search);
+    await user.type(search, '999');
+    expect(
+      within(padron).getByText('Ingresá un número del 1 al 350.'),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Limpiar búsqueda' }),
+    );
+    expect(search).toHaveValue('');
+    expect(cell).not.toHaveAttribute('data-highlighted');
+  });
+
+  it('jumps to and focuses a duplicate on desktop without leaking search keys to Cargar', async () => {
+    media({ desktop: true });
+    localStorage.setItem(
+      'contarvotantes',
+      JSON.stringify({
+        ...emptyTally(),
+        entries: [{ orden: 100, at: new Date(2026, 0, 1, 11, 5).getTime() }],
+      }),
+    );
+    const { user } = setup();
+    const padron = screen.getByRole('region', { name: 'Padrón' });
+
+    const search = within(padron).getByRole('textbox', {
+      name: 'Buscar número de orden',
+    });
+    await user.type(search, '35');
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
+    expect(
+      within(padron).getByRole('heading', { name: 'Pág. 2 de 11' }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(padron).getByRole('button', { name: 'Limpiar búsqueda' }),
+    );
+    expect(search).toHaveFocus();
+    await user.keyboard('42{Enter}');
+    expect(storedIds()).toEqual([100]);
+    expect(orderDisplay()).toHaveTextContent('N° de orden');
+    expect(
+      within(padron).getByRole('button', {
+        name: 'N° 42, sin votar. Registrar',
+      }),
+    ).toHaveFocus();
+
+    await addOrder(user, '100');
+    await user.click(screen.getByRole('button', { name: 'Ver' }));
+
+    expect(
+      within(padron).getByRole('heading', { name: 'Pág. 4 de 11' }),
+    ).toBeInTheDocument();
+    const cell = within(padron).getByRole('button', {
+      name: 'N° 100, votó a las 11:05. Quitar',
+    });
+    expect(cell).toHaveFocus();
+    expect(cell).toHaveAttribute('data-highlighted', 'true');
   });
 });
 

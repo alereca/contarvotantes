@@ -3,6 +3,8 @@ import {
   addEntry,
   emptyTally,
   mergeTally,
+  padronPageCount,
+  padronPageRange,
   updateConfig,
   type Tally,
 } from './tally';
@@ -136,4 +138,15 @@ describe('updateConfig', () => {
       });
     },
   );
+});
+
+describe('padron pagination', () => {
+  it('computes page count and clamps page ranges to electors', () => {
+    expect(padronPageCount(350, 32)).toBe(11);
+    expect(padronPageCount(32, 32)).toBe(1);
+    expect(padronPageRange(1, 350, 32)).toEqual({ start: 1, end: 32 });
+    expect(padronPageRange(11, 350, 32)).toEqual({ start: 321, end: 350 });
+    expect(padronPageRange(99, 350, 32)).toEqual({ start: 321, end: 350 });
+    expect(padronPageRange(0, 350, 32)).toEqual({ start: 1, end: 32 });
+  });
 });
