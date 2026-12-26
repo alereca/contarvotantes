@@ -172,6 +172,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
 
   const updateBanner = needRefresh && !hasUnsavedChanges && (
     <Alert
+      className="no-print"
       severity="info"
       onClose={() => setNeedRefresh(false)}
       closeText={copy.dismissUpdate}
@@ -192,6 +193,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   return (
     <>
       <AppBar
+        className="no-print"
         position="static"
         elevation={0}
         sx={{
@@ -296,6 +298,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
       ) : (
         <Container
           component="main"
+          className="print-summary-container"
           maxWidth="lg"
           sx={{
             maxWidth: { lg: 1120 },
@@ -305,11 +308,12 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
         >
           {updateBanner}
           {hasUnsavedChanges && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
+            <Alert className="no-print" severity="warning" sx={{ mb: 2 }}>
               {copy.savingError}
             </Alert>
           )}
           <Box
+            className="print-summary-layout"
             sx={{
               display: { md: 'grid' },
               gridTemplateColumns: { md: 'minmax(0, 1.14fr) minmax(0, 1fr)' },
@@ -317,7 +321,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
               alignItems: 'start',
             }}
           >
-            <Box hidden={!desktop && view !== 'cargar'}>
+            <Box className="no-print" hidden={!desktop && view !== 'cargar'}>
               <CargarView
                 key={day}
                 tally={stored.tally}
@@ -339,20 +343,23 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                   <ResumenView tally={stored.tally} />
                 )}
                 {(desktop || view === 'padron') && (
-                  <PadronView
-                    key={day}
-                    tally={stored.tally}
-                    focusRequest={focusRequest}
-                    onRegister={register}
-                    onUndo={removeExact}
-                    onRemove={setRemoveTarget}
-                  />
+                  <Box className="no-print">
+                    <PadronView
+                      key={day}
+                      tally={stored.tally}
+                      focusRequest={focusRequest}
+                      onRegister={register}
+                      onUndo={removeExact}
+                      onRemove={setRemoveTarget}
+                    />
+                  </Box>
                 )}
               </Stack>
             )}
           </Box>
           {!desktop && (
             <BottomNavigation
+              className="no-print"
               component="nav"
               aria-label={copy.navigation}
               showLabels
