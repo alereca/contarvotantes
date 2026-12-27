@@ -6,7 +6,14 @@ import {
   previewHandoverMerge,
 } from './handover';
 import { buildJsonBackup } from './summary';
-import { emptyTally, singleMesaStore } from './tally';
+import {
+  addEntry,
+  emptyTally,
+  removeEntry,
+  singleMesaStore,
+  type Change,
+  type Tally,
+} from './tally';
 
 const incoming = {
   ...emptyTally(),
@@ -159,5 +166,37 @@ describe('handover merge', () => {
       mesaMismatch: false,
       merged: target,
     });
+  });
+});
+
+describe('handover removals', () => {
+  const unwrap = (change: Change) => {
+    if ('error' in change) throw new Error(change.error);
+    return change.tally;
+  };
+  const add = (tally: Tally, orden: number, at: number) =>
+    unwrap(addEntry(tally, String(orden), at));
+  const remove = (tally: Tally, orden: number) =>
+    unwrap(removeEntry(tally, orden));
+  const receive = (target: Tally, sender: Tally) =>
+    mergeHandover(
+      target,
+      unwrap(parseHandoverInput(encodeHandoverCode(sender))),
+    );
+  const ordenes = ({ entries }: Tally) => entries.map(({ orden }) => orden);
+
+  it('carries a removal to the other phone and keeps it after going back and forth', () => {
+    let a = add(add(emptyTally(), 4, 10), 5, 20);
+    const beforeRemoval = a;
+    let b = receive(emptyTally(), a);
+    a = remove(a, 5);
+    for (let round = 0; round < 2; round++) {
+      b = receive(b, a);
+      expect(ordenes(b)).toEqual([4]);
+      a = receive(a, b);
+      expect(ordenes(a)).toEqual([4]);
+      b = receive(b, beforeRemoval);
+      expect(ordenes(b)).toEqual([4]);
+    }
   });
 });
