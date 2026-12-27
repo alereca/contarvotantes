@@ -11,6 +11,7 @@ import {
   emptyTally,
   removeEntry,
   singleMesaStore,
+  startNewDay,
   type Change,
   type Tally,
 } from './tally';
@@ -66,6 +67,9 @@ describe('handover input', () => {
       { entries: [{ orden: 1, at: null }] },
       { entries: [{ orden: 1, at: 'no' }] },
       { entries: [{ orden: 1, at: 1e20 }] },
+      { entries: [{ orden: 1, also: [{ orden: 1, at: 1e20 }] }] },
+      { removed: [{ orden: 401 }] },
+      { removed: {} },
     ].map((change) => JSON.stringify({ ...incoming, ...change })),
   ])('rejects invalid input: %s', (input) => {
     expect(parseHandoverInput(input)).toHaveProperty('error');
@@ -111,10 +115,17 @@ describe('handover merge', () => {
       electors: 9,
       entries: [
         { orden: 9, at: 10 },
-        { orden: 2, at: 7 },
-        { orden: 3, at: 5 },
-        { orden: 1, at: 2 },
-        { orden: 4, at: 0 },
+        { orden: 2, at: 7, also: [{ orden: 2 }] },
+        { orden: 3, at: 5, also: [{ orden: 3 }] },
+        {
+          orden: 1,
+          at: 2,
+          also: [
+            { orden: 1, at: 4 },
+            { orden: 1, at: 8 },
+          ],
+        },
+        { orden: 4, at: 0, also: [{ orden: 4, at: 7 }] },
       ],
     };
     expect(
@@ -122,6 +133,7 @@ describe('handover merge', () => {
     ).toEqual({
       newCount: 1,
       existingCount: 4,
+      removedOrdenes: [],
       outOfRangeCount: 1,
       highestOutOfRange: 9,
       incomingMesa: incoming.mesa,
@@ -160,6 +172,7 @@ describe('handover merge', () => {
     expect(previewHandoverMerge(target, emptyTally())).toEqual({
       newCount: 0,
       existingCount: 0,
+      removedOrdenes: [],
       outOfRangeCount: 0,
       highestOutOfRange: 0,
       incomingMesa: '',
@@ -198,5 +211,61 @@ describe('handover removals', () => {
       b = receive(b, beforeRemoval);
       expect(ordenes(b)).toEqual([4]);
     }
+  });
+
+  it('counts a removed voter entered again on either phone, even with a clock behind', () => {
+    const shared = add(emptyTally(), 5, 100);
+    const a = remove(shared, 5);
+    const b = add(receive(shared, a), 5, 40);
+    expect(receive(a, b).entries).toEqual([{ orden: 5, at: 40 }]);
+    expect(receive(b, a).entries).toEqual([{ orden: 5, at: 40 }]);
+    expect(ordenes(receive(b, shared))).toEqual([5]);
+
+    const again = add(a, 5, 40);
+    expect(receive(shared, again).entries).toEqual([{ orden: 5, at: 40 }]);
+  });
+
+  it('removes only the registrations the removing phone had seen', () => {
+    const a = add(emptyTally(), 5, 10);
+    const b = receive(add(emptyTally(), 5, 8), a);
+    const corrected = remove(a, 5);
+    expect(receive(b, corrected).entries).toEqual([{ orden: 5, at: 8 }]);
+    expect(receive(corrected, b).entries).toEqual([{ orden: 5, at: 8 }]);
+
+    const informed = remove(receive(a, b), 5);
+    expect(ordenes(receive(b, informed))).toEqual([]);
+  });
+
+  it('previews the voters a code takes out, also from a JSON backup', () => {
+    const b = add(add(add(emptyTally(), 12, 10), 5, 20), 7, 30);
+    const a = add(remove(remove(b, 12), 5), 9, 40);
+    expect(previewHandoverMerge(b, a)).toMatchObject({
+      newCount: 1,
+      existingCount: 1,
+      removedOrdenes: [5, 12],
+    });
+    const backup = parseHandoverInput(buildJsonBackup(a, new Date(0)));
+    expect(ordenes(mergeHandover(b, unwrap(backup)))).toEqual([9, 7]);
+  });
+
+  it('adds removals under a key that older versions ignore', () => {
+    const a = remove(add(add(emptyTally(), 4, 10), 5, 20), 5);
+    const code = encodeHandoverCode(receive(add(emptyTally(), 4, 8), a));
+    expect(JSON.parse(atob(code.slice('CV1:'.length)))).toEqual({
+      m: '',
+      e: 350,
+      p: 32,
+      n: [
+        [4, 8],
+        [4, 10],
+      ],
+      r: [[5, 20]],
+    });
+  });
+
+  it('forgets removals on a new day, so a backup can be restored', () => {
+    const backup = add(emptyTally(), 5, 10);
+    const cleared = unwrap(startNewDay(remove(backup, 5)));
+    expect(ordenes(receive(cleared, backup))).toEqual([5]);
   });
 });

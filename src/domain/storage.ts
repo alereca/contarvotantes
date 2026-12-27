@@ -21,9 +21,13 @@ const isEntry = (value: unknown): value is Entry => {
   return (
     isPositiveInteger(entry?.orden) &&
     (entry.at === undefined || Number.isFinite(entry.at)) &&
-    (entry.id === undefined || typeof entry.id === 'string')
+    (entry.id === undefined || typeof entry.id === 'string') &&
+    isOptionalEntries(entry.also)
   );
 };
+
+const isOptionalEntries = (value: unknown) =>
+  value === undefined || (Array.isArray(value) && value.every(isEntry));
 
 export const isTally = (value: unknown): value is Tally => {
   const tally = value as Partial<Tally> | null;
@@ -33,7 +37,8 @@ export const isTally = (value: unknown): value is Tally => {
     isPositiveInteger(tally.electors) &&
     isPositiveInteger(tally.perPage) &&
     Array.isArray(tally.entries) &&
-    tally.entries.every(isEntry)
+    tally.entries.every(isEntry) &&
+    isOptionalEntries(tally.removed)
   );
 };
 
