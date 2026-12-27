@@ -1,0 +1,4 @@
+# Same caching as the default on Netlify and Cloudflare. "no-transform" stops
+# Cloudflare from adding its analytics script to the page on a custom domain.
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
