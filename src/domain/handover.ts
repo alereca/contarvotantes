@@ -1,8 +1,27 @@
 import { copy } from '../copy';
 import { isTally, isTallyStore } from './storage';
-import { earliestEntry, MAX_ELECTORS, type Entry, type Tally } from './tally';
+import {
+  joinEntries,
+  joinRemoved,
+  MAX_ELECTORS,
+  registrations,
+  type Entry,
+  type Tally,
+} from './tally';
 
 const prefix = 'CV1:';
+
+const encodeEntries = (entries: Entry[]) =>
+  entries.map(({ orden, at }) => (at === undefined ? [orden] : [orden, at]));
+
+const decodeEntries = (items: unknown): Entry[] => {
+  if (!Array.isArray(items)) throw new Error('Invalid entries');
+  return items.map((item: unknown) => {
+    if (!Array.isArray(item) || item.length < 1 || item.length > 2)
+      throw new Error('Invalid entry');
+    return { orden: item[0], ...(item.length === 2 ? { at: item[1] } : {}) };
+  });
+};
 
 export const encodeHandoverCode = (tally: Tally): string => {
   const payload = new TextEncoder().encode(
@@ -10,9 +29,9 @@ export const encodeHandoverCode = (tally: Tally): string => {
       m: tally.mesa,
       e: tally.electors,
       p: tally.perPage,
-      n: tally.entries.map(({ orden, at }) =>
-        at === undefined ? [orden] : [orden, at],
-      ),
+      n: encodeEntries(tally.entries.flatMap(registrations)),
+      // Versions that do not know this key ignore it and import only `n`.
+      r: tally.removed && encodeEntries(tally.removed),
     }),
   );
   return (
@@ -33,14 +52,15 @@ const decodeHandoverCode = (code: string): unknown => {
   const payload = JSON.parse(
     new TextDecoder('utf-8', { fatal: true }).decode(bytes),
   );
-  const { m, e, p, n } = payload;
-  if (!Array.isArray(n)) throw new Error('Invalid entries');
-  const entries = n.map((item: unknown) => {
-    if (!Array.isArray(item) || item.length < 1 || item.length > 2)
-      throw new Error('Invalid entry');
-    return { orden: item[0], ...(item.length === 2 ? { at: item[1] } : {}) };
-  });
-  return { version: 1, mesa: m, electors: e, perPage: p, entries };
+  const { m, e, p, n, r } = payload;
+  return {
+    version: 1,
+    mesa: m,
+    electors: e,
+    perPage: p,
+    entries: decodeEntries(n),
+    ...(r === undefined ? {} : { removed: decodeEntries(r) }),
+  };
 };
 
 export const parseHandoverInput = (
@@ -60,11 +80,13 @@ export const parseHandoverInput = (
       isTally(value) &&
       value.electors <= MAX_ELECTORS &&
       value.perPage <= 100 &&
-      value.entries.every(
-        ({ orden, at }) =>
-          orden <= MAX_ELECTORS &&
-          (at === undefined || !Number.isNaN(new Date(at).getTime())),
-      )
+      [...value.entries, ...(value.removed ?? [])]
+        .flatMap(registrations)
+        .every(
+          ({ orden, at }) =>
+            orden <= MAX_ELECTORS &&
+            (at === undefined || !Number.isNaN(new Date(at).getTime())),
+        )
     )
       return { tally: value };
   } catch {
@@ -82,15 +104,22 @@ export const previewHandoverMerge = (
   incoming: Tally,
   { expandElectors = false }: HandoverOptions = {},
 ) => {
-  const entries = new Map(target.entries.map((entry) => [entry.orden, entry]));
-  const uniqueIncoming = new Map<number, Entry>();
-  for (const entry of incoming.entries) {
-    const previous = uniqueIncoming.get(entry.orden);
-    uniqueIncoming.set(
-      entry.orden,
-      previous ? earliestEntry(previous, entry) : entry,
+  const removal = joinRemoved(target, incoming);
+  const joinInto = (joined: Map<number, Entry>, entry: Entry) => {
+    const previous = joined.get(entry.orden);
+    const next = joinEntries(
+      previous ? [previous, entry] : [entry],
+      removal.removed,
     );
-  }
+    if (next) joined.set(entry.orden, next);
+    return joined;
+  };
+  const targetOrdenes = new Set(target.entries.map(({ orden }) => orden));
+  const entries = target.entries.reduce(joinInto, new Map<number, Entry>());
+  const uniqueIncoming = incoming.entries.reduce(
+    joinInto,
+    new Map<number, Entry>(),
+  );
   let newCount = 0;
   let existingCount = 0;
   let outOfRangeCount = 0;
@@ -101,14 +130,9 @@ export const previewHandoverMerge = (
       highestOutOfRange = Math.max(highestOutOfRange, orden);
       if (!expandElectors || orden > MAX_ELECTORS) continue;
     }
-    const previous = entries.get(orden);
-    if (previous) {
-      existingCount++;
-      entries.set(orden, earliestEntry(previous, entry));
-    } else {
-      newCount++;
-      entries.set(orden, entry);
-    }
+    if (targetOrdenes.has(orden)) existingCount++;
+    else newCount++;
+    joinInto(entries, entry);
   }
   const mergedEntries = [...entries.values()].sort(
     (a, b) => (b.at ?? 0) - (a.at ?? 0),
@@ -119,10 +143,14 @@ export const previewHandoverMerge = (
       ? Math.max(target.electors, Math.min(MAX_ELECTORS, highestOutOfRange))
       : target.electors,
     entries: mergedEntries,
+    ...removal,
   };
   return {
     newCount,
     existingCount,
+    removedOrdenes: [...targetOrdenes]
+      .filter((orden) => !entries.has(orden))
+      .sort((a, b) => a - b),
     outOfRangeCount,
     highestOutOfRange,
     incomingMesa: incoming.mesa,

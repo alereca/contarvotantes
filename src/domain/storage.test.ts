@@ -45,6 +45,8 @@ describe('loadStore', () => {
     { entries: [{ orden: 0 }] },
     { entries: [{ orden: 1, at: 'x' }] },
     { entries: [null] },
+    { entries: [{ orden: 1, also: [null] }] },
+    { removed: [{ orden: 0 }] },
     { electors: 10.5 },
     { perPage: 0 },
   ])('reports %j as unreadable', (broken) => {

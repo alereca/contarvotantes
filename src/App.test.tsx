@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -863,6 +864,37 @@ describe('device handover', () => {
     });
   });
 
+  it('accepts removals when every other record is out of range', async () => {
+    const removed = [{ orden: 5, at: 10 }];
+    seedTally([], 200);
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    await user.click(
+      screen.getByRole('button', { name: 'Importar / combinar' }),
+    );
+    await user.click(
+      screen.getByRole('textbox', {
+        name: 'Código de relevo o respaldo JSON',
+      }),
+    );
+    await user.paste(
+      encodeHandoverCode({
+        ...emptyTally(),
+        entries: [{ orden: 329, at: 20 }],
+        removed,
+      }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Combinar registros' }),
+    );
+    await settleWrite();
+    expect(storedTally()).toMatchObject({
+      electors: 200,
+      entries: [],
+      removed,
+    });
+  });
+
   it('previews a pasted code, warns about the mesa and only merges on confirmation', async () => {
     const target = {
       ...emptyTally(),
@@ -913,10 +945,64 @@ describe('device handover', () => {
       ...target,
       entries: [
         { orden: 4, at: 30 },
-        { orden: 3, at: 10 },
+        { orden: 3, at: 10, also: [{ orden: 3, at: 20 }] },
       ],
     });
   });
+
+  it.each([
+    ['undone', 'Deshacer'],
+    ['removed', 'Quitar N° 5'],
+  ])(
+    'takes out a voter %s on the other phone after showing it',
+    async (_, action) => {
+      const { user } = setup();
+      await addOrder(user, '4');
+      await addOrder(user, '5');
+      const shared = storedTally()!;
+      await user.click(screen.getByRole('button', { name: action }));
+      const confirmation = screen.queryByRole('dialog');
+      if (confirmation)
+        await user.click(
+          within(confirmation).getByRole('button', { name: 'Quitar' }),
+        );
+      await waitFor(() => expect(storedIds()).toEqual([4]));
+      const code = encodeHandoverCode(storedTally()!);
+      cleanup();
+
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(singleMesaStore(shared)),
+      );
+      setup();
+      await choose(user, 'Resumen');
+      await user.click(
+        screen.getByRole('button', { name: 'Importar / combinar' }),
+      );
+      const dialog = within(
+        screen.getByRole('dialog', { name: 'Importar / combinar' }),
+      );
+      await user.click(
+        dialog.getByRole('textbox', {
+          name: 'Código de relevo o respaldo JSON',
+        }),
+      );
+      await user.paste(code);
+      expect(dialog.getByRole('status')).toHaveTextContent(
+        '0 nuevos votantes, 1 ya registrado',
+      );
+      expect(dialog.getByRole('alert')).toHaveTextContent(
+        'Se va a quitar 1 votante que se quitó en el otro teléfono: N° 5.',
+      );
+      expect(storedIds()).toEqual([5, 4]);
+      await user.click(
+        dialog.getByRole('button', { name: 'Combinar registros' }),
+      );
+      await settleWrite();
+      expect(storedIds()).toEqual([4]);
+    },
+  );
 
   it('loads a JSON file for preview and cancels without saving', async () => {
     const { user } = setup();
