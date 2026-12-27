@@ -9,6 +9,7 @@ import {
   mergeTally,
   padronPageCount,
   padronPageRange,
+  removeEntry,
   selectMesa,
   singleMesaStore,
   updateActiveTally,
@@ -44,6 +45,31 @@ describe('mergeTally', () => {
     expect(mergeTally(tally([3, 2, 1]), tally([3, 2]), tally([3, 1]))).toEqual(
       tally([3]),
     );
+  });
+
+  it('keeps each side’s removals for the next handover', () => {
+    const base = tally([3, 2, 1]);
+    const remove = (orden: number) => {
+      const change = removeEntry(base, orden);
+      if ('error' in change) throw new Error(change.error);
+      return change.tally;
+    };
+    expect(mergeTally(base, remove(1), remove(2))).toEqual({
+      ...tally([3]),
+      removed: tally([1, 2]).entries,
+    });
+  });
+
+  it('drops the removals that a new day cleared on either side', () => {
+    const base = { ...tally([]), removed: tally([5]).entries };
+    const settings = { ...base, perPage: 16 };
+    const newDay = tally([]);
+    expect(mergeTally(base, settings, newDay)).toEqual({
+      ...newDay,
+      perPage: 16,
+    });
+    expect(mergeTally(base, newDay, base)).toEqual(newDay);
+    expect(mergeTally(base, settings, base).removed).toEqual(base.removed);
   });
 
   it('does not duplicate a number both sides added', () => {

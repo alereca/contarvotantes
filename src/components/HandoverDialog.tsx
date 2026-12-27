@@ -143,6 +143,11 @@ export default function HandoverDialog({
               {copy.handover.preview(preview.newCount, preview.existingCount)}
             </Alert>
           )}
+          {preview && preview.removedOrdenes.length > 0 && (
+            <Alert severity="warning">
+              {copy.handover.removals(preview.removedOrdenes)}
+            </Alert>
+          )}
           {preview?.mesaMismatch && (
             <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
               {copy.handover.mismatch(copy.mesa(preview.incomingMesa))}
@@ -189,7 +194,8 @@ export default function HandoverDialog({
             (preview.outOfRangeCount > 0 &&
               !expandElectors &&
               preview.newCount === 0 &&
-              preview.existingCount === 0)
+              preview.existingCount === 0 &&
+              !incoming?.removed?.length)
           }
           onClick={() => void merge()}
         >

@@ -7,6 +7,8 @@ export interface Entry {
   /** Epoch milliseconds; missing for untimed entries. */
   at?: number;
   id?: string;
+  /** Later registrations of the same number, made on other phones. */
+  also?: Entry[];
 }
 
 export interface Tally {
@@ -17,6 +19,8 @@ export interface Tally {
   perPage: number;
   /** Newest first. */
   entries: Entry[];
+  /** Registrations taken out by hand, so that a handover does not restore them. */
+  removed?: Entry[];
 }
 
 export interface Mesa {
@@ -87,17 +91,59 @@ export const padronPageRange = (
 export const turnoutPercentage = ({ entries, electors }: Tally) =>
   Math.floor((entries.length / electors) * 100);
 
-export const earliestEntry = (a: Entry, b: Entry): Entry =>
-  b.at !== undefined && (a.at === undefined || b.at < a.at) ? b : a;
+/** Phones do not share ids, so the number and its time identify a registration. */
+const sameRegistration = (a: Entry, b: Entry) =>
+  a.orden === b.orden && a.at === b.at;
+
+const uniqueRegistrations = (entries: Entry[]) =>
+  entries.filter(
+    (entry, index) =>
+      entries.findIndex((other) => sameRegistration(other, entry)) === index,
+  );
+
+export const registrations = ({ also = [], ...entry }: Entry): Entry[] => [
+  entry,
+  ...also,
+];
+
+/** Joins the entries of one number, earliest known time first, unless all were removed. */
+export const joinEntries = (
+  entries: Entry[],
+  removed: Entry[] = [],
+): Entry | undefined => {
+  const [first, ...also] = uniqueRegistrations(entries.flatMap(registrations))
+    .filter((entry) => !removed.some((other) => sameRegistration(other, entry)))
+    .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  return first && also.length ? { ...first, also } : first;
+};
+
+/** Leaves the key out while nothing was removed. */
+export const joinRemoved = (...tallies: Tally[]): Pick<Tally, 'removed'> => {
+  const removed = uniqueRegistrations(
+    tallies.flatMap((tally) => tally.removed ?? []),
+  );
+  return removed.length ? { removed } : {};
+};
 
 export const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
-  a?.orden === b.orden && a.at === b.at && a.id === b.id;
+  a?.orden === b.orden &&
+  a.at === b.at &&
+  a.id === b.id &&
+  JSON.stringify(a.also) === JSON.stringify(b.also);
 
 /** Three-way merge: applies what `mine` changed since `base` onto `theirs`. */
 export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
   const byOrden = ({ entries }: Tally) =>
     new Map(entries.map((entry) => [entry.orden, entry]));
   const [before, kept, saved] = [base, mine, theirs].map(byOrden);
+  const wasRemoved = ({ removed = [] }: Tally, entry: Entry) =>
+    removed.some((other) => sameRegistration(other, entry));
+  // Only a new day clears removals, so one missing since `base` stays cleared.
+  const removed = joinRemoved(mine, theirs).removed?.filter(
+    (entry) =>
+      !wasRemoved(base, entry) ||
+      (wasRemoved(mine, entry) && wasRemoved(theirs, entry)),
+  );
   const entries = [
     ...mine.entries.filter(
       ({ orden }) => !before.has(orden) && !saved.has(orden),
@@ -113,9 +159,11 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
         const previous = before.get(entry.orden);
         if (sameEntry(previous, local)) return entry;
         if (sameEntry(previous, entry)) return local;
-        return earliestEntry(entry, local);
+        return joinEntries([entry, local]) ?? entry;
       }),
-  ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  ]
+    .flatMap((entry) => joinEntries([entry], removed) ?? [])
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const electors =
     mine.electors === base.electors ? theirs.electors : mine.electors;
   return {
@@ -124,6 +172,7 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
     perPage: mine.perPage === base.perPage ? theirs.perPage : mine.perPage,
     electors: Math.max(electors, highestOrden(entries)),
     entries,
+    removed: removed?.length ? removed : undefined,
   };
 };
 
@@ -205,6 +254,12 @@ export const removeEntry = (tally: Tally, orden: number): Change => ({
   tally: {
     ...tally,
     entries: tally.entries.filter((entry) => entry.orden !== orden),
+    removed: [
+      ...(tally.removed ?? []),
+      ...tally.entries
+        .filter((entry) => entry.orden === orden)
+        .flatMap(registrations),
+    ],
   },
 });
 
@@ -252,7 +307,7 @@ export const updateConfig = (
 };
 
 export const startNewDay = (tally: Tally): Change => ({
-  tally: { ...tally, entries: [] },
+  tally: { ...tally, entries: [], removed: undefined },
 });
 
 const mesaNumberKey = (name: string) => name.trim().replace(/^0+(?=\d+$)/, '');

@@ -132,6 +132,10 @@ export const copy = {
       'Este archivo tiene varias mesas. Importá el respaldo de una sola mesa.',
     preview: (added: number, existing: number) =>
       `${added} ${added === 1 ? 'nuevo votante' : 'nuevos votantes'}, ${existing} ya ${existing === 1 ? 'registrado' : 'registrados'}`,
+    removals: (ordenes: number[]) =>
+      ordenes.length === 1
+        ? `Se va a quitar 1 votante que se quitó en el otro teléfono: N° ${ordenes[0]}.`
+        : `Se van a quitar ${ordenes.length} votantes que se quitaron en el otro teléfono: ${ordenes.map((orden) => `N° ${orden}`).join(', ')}.`,
     mismatch: (name: string) =>
       `El respaldo corresponde a otra mesa (${name}). Revisá que sea el archivo o código correcto antes de combinar.`,
     outOfRange: (count: number, current: number, highest: number) =>
