@@ -195,7 +195,7 @@ export default function HandoverDialog({
               !expandElectors &&
               preview.newCount === 0 &&
               preview.existingCount === 0 &&
-              preview.removedOrdenes.length === 0)
+              !incoming?.removed?.length)
           }
           onClick={() => void merge()}
         >

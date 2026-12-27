@@ -60,6 +60,18 @@ describe('mergeTally', () => {
     });
   });
 
+  it('drops the removals that a new day cleared on either side', () => {
+    const base = { ...tally([]), removed: tally([5]).entries };
+    const settings = { ...base, perPage: 16 };
+    const newDay = tally([]);
+    expect(mergeTally(base, settings, newDay)).toEqual({
+      ...newDay,
+      perPage: 16,
+    });
+    expect(mergeTally(base, newDay, base)).toEqual(newDay);
+    expect(mergeTally(base, settings, base).removed).toEqual(base.removed);
+  });
+
   it('does not duplicate a number both sides added', () => {
     expect(mergeTally(tally([]), tally([1]), tally([1]))).toEqual(tally([1]));
   });

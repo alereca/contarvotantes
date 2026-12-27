@@ -136,7 +136,14 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
   const byOrden = ({ entries }: Tally) =>
     new Map(entries.map((entry) => [entry.orden, entry]));
   const [before, kept, saved] = [base, mine, theirs].map(byOrden);
-  const { removed } = joinRemoved(mine, theirs);
+  const wasRemoved = ({ removed = [] }: Tally, entry: Entry) =>
+    removed.some((other) => sameRegistration(other, entry));
+  // Only a new day clears removals, so one missing since `base` stays cleared.
+  const removed = joinRemoved(mine, theirs).removed?.filter(
+    (entry) =>
+      !wasRemoved(base, entry) ||
+      (wasRemoved(mine, entry) && wasRemoved(theirs, entry)),
+  );
   const entries = [
     ...mine.entries.filter(
       ({ orden }) => !before.has(orden) && !saved.has(orden),
@@ -165,7 +172,7 @@ export const mergeTally = (base: Tally, mine: Tally, theirs: Tally): Tally => {
     perPage: mine.perPage === base.perPage ? theirs.perPage : mine.perPage,
     electors: Math.max(electors, highestOrden(entries)),
     entries,
-    ...(removed && { removed }),
+    removed: removed?.length ? removed : undefined,
   };
 };
 

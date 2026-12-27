@@ -864,6 +864,37 @@ describe('device handover', () => {
     });
   });
 
+  it('accepts removals when every other record is out of range', async () => {
+    const removed = [{ orden: 5, at: 10 }];
+    seedTally([], 200);
+    const { user } = setup();
+    await choose(user, 'Resumen');
+    await user.click(
+      screen.getByRole('button', { name: 'Importar / combinar' }),
+    );
+    await user.click(
+      screen.getByRole('textbox', {
+        name: 'Código de relevo o respaldo JSON',
+      }),
+    );
+    await user.paste(
+      encodeHandoverCode({
+        ...emptyTally(),
+        entries: [{ orden: 329, at: 20 }],
+        removed,
+      }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Combinar registros' }),
+    );
+    await settleWrite();
+    expect(storedTally()).toMatchObject({
+      electors: 200,
+      entries: [],
+      removed,
+    });
+  });
+
   it('previews a pasted code, warns about the mesa and only merges on confirmation', async () => {
     const target = {
       ...emptyTally(),
