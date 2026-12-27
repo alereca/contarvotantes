@@ -8,7 +8,7 @@ A _fiscal general_ covers every mesa a party has in one school. Today this app s
 
 ## Summary
 
-**Recommended design.** Each mesa that opts in sends its _totals_, never order numbers. After 18:00 it also sends the votes counted so far per list, and at the end the totals of the signed certificate. A Cloudflare Worker passes them to one Durable Object per school, and the fiscal general sees them live. There are no accounts: the fiscal general shares a school code and confirms each phone that joins. The first release needs no server at all.
+**Recommended design.** Each mesa that opts in sends its _totals_, never order numbers. After 18:00 it also sends the votes counted so far per list, and at the end the totals of the signed certificate. A Cloudflare Worker passes them to one Durable Object per school, and the fiscal general sees them live. There are no accounts: the fiscal general shares a school code and confirms each phone that joins. **The first releases need no server at all:** the mesa's phone shows a QR with its totals, and the fiscal general scans it.
 
 **Cost.** Hosting cost doesn't decide this. One school uses about 1,000 requests on election day, so the free tier holds about 100 schools. A party in every school of the country would pay about USD 10 that month on Cloudflare. These figures come from a model, not from measurements.
 
@@ -21,12 +21,13 @@ A _fiscal general_ covers every mesa a party has in one school. Today this app s
 
 ### Decisions for you
 
-| #   | Decision                                                                                        | My pick                                                                                                                                         |
-| --- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Backend                                                                                         | Cloudflare Worker with one Durable Object per school. Runner-up: a Go server on a small São Paulo VPS, if you'd rather own the whole stack.     |
-| 2   | Start with the version that has no server?                                                      | Yes. It is useful alone, tests whether fiscales generales want the screen, and stays as the fallback when the network fails.                    |
-| 3   | How the fiscal enters the running count                                                         | Copy the totals from the _afiche_ at pauses. The alternative is one tap per vote read aloud. See [the comparison](#entering-the-running-count). |
-| 4   | Who can use the live version before the [data question](#one-question-for-a-lawyer) is answered | Only people you know, as a pilot.                                                                                                               |
+| #   | Decision                                                                                        | My pick                                                                                                                                             |
+| --- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Backend, needed only from step 4                                                                | Cloudflare Worker with one Durable Object per school. Runner-up: a Go server on a small São Paulo VPS, if you'd rather own the whole stack.         |
+| 2   | Start with the versions that have no server?                                                    | Yes. A board filled by QR works with no signal, and it may turn out to be enough. It also stays as the fallback when the network fails.             |
+| 3   | Web app or native app                                                                           | Stay with the web app. If scanning isn't enough on the day, wrap it with Capacitor and add Bluetooth. See [the comparison](#web-app-or-native-app). |
+| 4   | How the fiscal enters the running count                                                         | Copy the totals from the _afiche_ at pauses. The alternative is one tap per vote read aloud. See [the comparison](#entering-the-running-count).     |
+| 5   | Who can use the live version before the [data question](#one-question-for-a-lawyer) is answered | Only people you know, as a pilot.                                                                                                                   |
 
 ## How the day runs
 
@@ -46,13 +47,138 @@ Facts that shape the design:
 - Parties are short of fiscales, so many mesas will have nobody using the app. The fiscal general must be able to fill in a mesa alone. With the single paper ballot, the number on the next stub minus the replaced ballots gives the turnout in a few seconds.
 - The official manual tells fiscales to follow the count on the _afiche borrador_. It hangs where everyone at the mesa can see it. Each vote is one mark, and five marks make a square with a diagonal.
 
-## Release 1: a school board with no server
+## The first releases: a school board with no server
 
-The app already writes a WhatsApp summary: `Mesa 1234 / Votaron 214 de 350 electores / Actualizado a las 14:02`. The fiscal general copies the messages of the group, pastes them all at once, and gets the board. Mesas without a fiscal are typed in.
+The board fills in three ways, and none needs a server:
 
-This keeps "nothing leaves the phone" true. It costs nothing, works on Netlify today, and changes nothing legally. If fiscales generales don't use it, the rest of this plan isn't worth building.
+1. **Scanning a QR.** The fiscal de mesa taps "Mostrar QR", and the fiscal general scans it when walking past. It works with no signal at all.
+2. **Pasting summaries.** The app already writes one for WhatsApp: `Mesa 1234 / Votaron 214 de 350 electores / Actualizado a las 14:02`. The fiscal general pastes all the messages of the group at once.
+3. **Typing.** For mesas where nobody uses the app.
 
-It isn't live and it costs the fiscal general a copy and paste each time. That is what the server adds.
+It costs nothing, works on Netlify today, and changes nothing legally. If fiscales generales don't use it, the rest of this plan isn't worth building.
+
+**What the server adds** is not having to walk or paste: the numbers arrive by themselves, and a mesa in trouble shows at once. With 6 mesas in one building, that may matter less than it sounds. The first real election will tell.
+
+## Inside the school, without internet
+
+**Short answer:** for a web app, one-way QR is the only local option that works today between any two phones, with nothing else in the school. A web app can't find nearby phones or accept a connection from one. A native app can, over Bluetooth, and [the platform comparison](#web-app-or-native-app) weighs that.
+
+| Option                       | Android and iPhone?                                    | What the school needs                                                                     | When a phone locks or moves                                                                  | Verdict                                                 |
+| ---------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| **One-way QR**               | Yes, in the app                                        | Nothing                                                                                   | Doesn't matter, there is no connection                                                       | **Build it**                                            |
+| SMS with the summary         | Yes                                                    | Phone signal, but no data                                                                 | Doesn't matter                                                                               | Already works from the share button                     |
+| WebRTC, phone to phone       | Both support it                                        | One Wi-Fi or hotspot that lets phones see each other, and a QR in each direction per mesa | The connection can drop, and a new one needs both QRs again                                  | No                                                      |
+| A small server in the school | Android yes, with a permission. iPhone not reliably.   | A laptop or Raspberry Pi, its own Wi-Fi, power, and someone who looks after it            | Reconnects by itself                                                                         | No                                                      |
+| NFC, phone to phone          | No                                                     | -                                                                                         | -                                                                                            | Not possible from a web app                             |
+| NFC sticker on the mesa      | An Android writes it. Recent iPhones can only read it. | One sticker per mesa, and phones with NFC                                                 | Doesn't matter                                                                               | No, QR does the same                                    |
+| Web Bluetooth                | No, Safari doesn't have it                             | -                                                                                         | -                                                                                            | No                                                      |
+| Native app, Bluetooth LE     | Yes, with work                                         | The app installed on every phone, within Bluetooth range                                  | Works best with both screens on. An iPhone in the background is hard for an Android to find. | [Only if a test shows the need](#web-app-or-native-app) |
+
+### One-way QR
+
+**What it carries:** the same totals that the server would get, the mesa number, an identifier of that phone, and `seq`. Never order numbers.
+
+```text
+https://<the app>/#q=<totals in base64url>
+```
+
+It is a link so that a phone's own camera can open it too. The part after `#` never reaches any host. Sizes from a sample encoding, not yet tried on phones:
+
+| Content                  | Characters | QR size |
+| ------------------------ | ---------- | ------- |
+| Turnout only             | 60         | 33 × 33 |
+| 3 categories of 15 lists | 132        | 49 × 49 |
+| 5 categories of 30 lists | 280        | 65 × 65 |
+
+One still image is enough in every case.
+
+**Trust with no server is in person.** The fiscal general scans the phone of someone they know, so the first scan of a phone also confirms its mesa. A different phone showing the same mesa brings up a question before anything changes. A signature would add little here: whoever holds the phone could sign too.
+
+**It joins the live version without conflicts:**
+
+- Each phone creates its own mesa key, and its identifier is a short hash of that key. A mesa confirmed by QR can later join the server and prove that it is the same phone.
+- There is **one `seq` per phone** for both ways. The highest wins, however it arrived. Scanning an old QR, or a photo of one, never replaces a newer report.
+- The fiscal general's phone uploads what it scanned when it has signal, so the board survives a change of phone.
+- A typed total stays until a newer report from that mesa arrives, and it is marked "a mano".
+
+**The dependency:** iPhones have no barcode reader for web pages (it is off by default in Safari), so the app needs a library. I'd use [`qr`](https://www.npmjs.com/package/qr): it writes and reads codes, has no dependencies of its own, a license that allows this use (MIT or Apache 2.0), and a release from September 2026. By its own figures it adds about 15 KB compressed. The older `jsqr` hasn't been updated since 2021, and `zxing-wasm` weighs over 400 KB.
+
+**Known annoyance:** an installed app on iPhone asks for the camera again each time it is opened. The mesa's phone never needs the camera, only the fiscal general's.
+
+### Why not NFC
+
+- **From the web app:** only Chrome on Android has it, not Safari or Samsung Internet. It reads and writes stickers, and leaves out phone to phone on purpose.
+- **A sticker as a mailbox:** the mesa's Android writes its totals, and the fiscal general reads them. An iPhone XS or later can read it without an app, but it opens Safari, which doesn't share data with the installed app. A mesa with an iPhone can't write. Anyone at the table can also read the sticker or write over it.
+- **With a native app:** Android removed its phone-to-phone feature in version 14. An Android can still act as a card that another phone reads. An iPhone can only do that for uses Apple approves, such as payments, keys and tickets. This isn't one of them.
+
+A tap also needs both phones together, like a scan. So NFC costs more and reaches fewer phones, for the same walk.
+
+### Why not a local network
+
+- **Finding each other:** browsers hide a phone's local address behind a name that only resolves if the Wi-Fi allows multicast. Many shared networks block it, or keep clients apart. I'd expect that in schools but haven't measured it.
+- **Reaching a server in the school:** Chrome lets a secure page open a private address after a permission. WebKit merged a similar change in September 2026, still behind a setting. The way around it is a real certificate for a private address, which is one more thing to break on the day.
+- **Staying connected:** iPhones suspend a web app when the screen locks. The fiscal general's phone would have to stay on and open all day to be the center.
+- **Range:** a phone's hotspot has to reach every classroom through the walls. Not checked.
+
+A local network only wins where there is Wi-Fi without internet and nobody can walk between mesas. In a school the fiscal general walks anyway.
+
+## Web app or native app
+
+**Pick: stay with the web app and QR. If a real election shows that scanning isn't enough, wrap this same app with Capacitor and add Bluetooth.** Flutter or two separate apps would mean writing it all again for the same result.
+
+### What native would really add
+
+| On election day                      | Web app today                             | Native app                                                                                                                                        |
+| ------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Link between phones, no internet** | QR, one scan at a time                    | Bluetooth LE between Android and iPhone. The totals of a mesa fit in about 100 bytes, so its low speed doesn't matter. This is the one real gain. |
+| **Sending with the app closed**      | No                                        | Android can keep a visible service running. An iPhone only gets short moments that the system chooses.                                            |
+| **Screen locked**                    | Stops                                     | Same as above                                                                                                                                     |
+| **NFC between phones**               | No                                        | Android to Android, or Android read by an iPhone. Never from an iPhone.                                                                           |
+| **Alerts to the fiscal general**     | Possible once installed, through a server | Same                                                                                                                                              |
+
+Sending in the background matters less here than in most apps. A fiscal opens the app for every voter and at every pause of the count, and that is exactly when there is something to send.
+
+**How the Bluetooth link would work:** the fiscal general's phone waits, and each mesa's phone finds it and hands over its totals, with the same `seq` rules as the QR. Passing by the classroom would be enough.
+
+**What isn't known:** whether it reaches through classroom walls, and how often it connects between mixed phones. When an iPhone app is in the background, Android can't read what it announces, so the iPhone has to be the side that searches. Google's library for this, Nearby Connections, still had Bluetooth between Android and iPhone in internal testing in May 2025. A user reported it working in June 2026. Plain Bluetooth doesn't depend on it: Ditto, a commercial library, documents that link, and bitchat, an open source chat, is built on it.
+
+### Platforms compared
+
+The app has about 4,300 lines without tests: 800 of rules (tally, relevo, merging), 2,900 of screens and 500 of the rest. Its tests are another 2,800.
+
+| Platform                         | What survives                                                                              | Bluetooth link                                                                                                               | Upkeep for one person who works in Go                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **Web app** (pick)               | Everything                                                                                 | No                                                                                                                           | Lowest. One deploy.                                             |
+| **Capacitor** (second)           | Almost everything. Storage has to move, because phones can clear a wrapped page's storage. | Through a plugin. The free community one can't make a phone findable, so it takes a paid one or our own in Kotlin and Swift. | One codebase, plus two store builds and a Mac                   |
+| React Native                     | The rules, in TypeScript. All screens again.                                               | Plugins, same check needed                                                                                                   | One codebase and two stores. A second app if the web one stays. |
+| Flutter                          | Nothing. Dart, all again.                                                                  | Plugins, same check needed. The Nearby one I read uses a different system on each platform and doesn't say they connect.     | One codebase and two stores, in a new language                  |
+| Kotlin Multiplatform             | Nothing. Kotlin, all again.                                                                | Written per platform                                                                                                         | New language, two stores                                        |
+| Separate Android and iPhone apps | Nothing, and everything is written twice                                                   | Full control                                                                                                                 | Highest: two languages, two apps                                |
+| Go through `gomobile`            | Nothing. Only the rules could be in Go.                                                    | Written per platform                                                                                                         | Go for 800 lines, Kotlin and Swift for the other 3,500          |
+
+### Getting it to the fiscales
+
+|                              | Web app                                           | Store app                                                                                                  |
+| ---------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **On the day**               | Open a link                                       | Find it in a store, sign in to the store, and download it over the school's signal                         |
+| **Fees**                     | None                                              | Apple USD 99 a year, Google USD 25 once                                                                    |
+| **Before the first release** | Nothing                                           | Google, for a new personal account: 12 testers for 14 days in a row, then a review of usually up to 7 days |
+| **Each update**              | Live in minutes, and each phone taps "Actualizar" | Apple reviews 90% in under 48 hours. Google's time varies. Then each phone has to update.                  |
+| **A bug on Saturday night**  | Fixed that night                                  | Maybe not on every phone, or on one platform only                                                          |
+
+- **Installing outside the stores** gets harder: Android starts to require verified developers everywhere in 2027. The free account for small groups covers 20 devices.
+- **Rules on elections:** I found none in either store's rules that stops an individual from publishing this. Google bans false content about voting or results, so "no oficial" has to stay visible. Apple rejects apps that are only a repackaged website, so a wrapped version needs the Bluetooth link to justify itself. Apple also asks for a company behind apps that need sensitive personal data, which is one more reason not to ask for a party.
+- **Your name:** Google shows the developer's legal name, country and email in public. A link doesn't.
+
+### What would change the pick
+
+The limits below are my proposal, to be agreed before the test.
+
+- **To Capacitor:** at a real school, the fiscal general can't get round all the mesas at least every 30 minutes, **and** the school has no usable signal, so the server wouldn't help either. If there is signal, build the server instead: it is less work and reaches further.
+- **First, a small test:** two bare test apps, one Android and one iPhone, in a real school with the doors closed. If the link fails in more than 1 of 10 passes, Bluetooth isn't worth an app. This needs no store.
+- **To Flutter or separate apps:** only if this became a product with people working on it full time.
+
+**Time matters too.** To be on phones for June 13, a store version would have to be in closed testing by early May. The web version can improve until the week before.
 
 ## The live version
 
@@ -80,7 +206,7 @@ One code, one fiscal general, one party.
 | ----------- | ----------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
 | School code | The party's fiscales in that school | Ask to join. Nothing else.                                 | 12 characters, `K7QM3X-PD9TRA`, or a QR |
 | Board key   | The fiscal general only             | See the board, confirm and remove mesas, delete everything | 128 random bits, kept in the phone      |
-| Mesa key    | The mesa's phone                    | Send and read that one mesa                                | Never shown                             |
+| Mesa key    | The mesa's phone, which creates it  | Send and read that one mesa                                | Never shown                             |
 
 - **There is no viewing link.** The board opens on one phone at a time. To change phones, the fiscal general copies the board key, and the old phone closes.
 - **Fiscales see only their own mesa,** never another mesa or the school's sum.
@@ -218,6 +344,8 @@ Two earlier questions are gone. Whether showing sums to party coordinators count
 
 Cloud Run is left out because it has no disk of its own, so it would need a separate paid database.
 
+**With no backend:** the QR board covers one school with nobody to pay and nothing to run. Compare each option against that first.
+
 **The way out:** the API is plain HTTP and JSON, and its tests run against any address. A Go server that passes the same tests can replace the Worker without touching the app.
 
 ### API
@@ -225,7 +353,7 @@ Cloud Run is left out because it has no disk of its own, so it would need a sepa
 | Call                                  | Key           | Notes                                                                      |
 | ------------------------------------- | ------------- | -------------------------------------------------------------------------- |
 | `POST /api/v1/schools`                | none          | Returns the code and the board key. Limited per address.                   |
-| `POST /api/v1/schools/:id/mesas`      | school code   | Returns the mesa key. Waits for confirmation.                              |
+| `POST /api/v1/schools/:id/mesas`      | school code   | Registers the phone's key. Waits for confirmation, unless it was scanned.  |
 | `PUT /api/v1/schools/:id/mesas/:n`    | mesa key      | The report. The answer includes how long to wait before the next.          |
 | `DELETE /api/v1/schools/:id/mesas/:n` | mesa or board | Stop sharing, or remove a mesa                                             |
 | `PATCH /api/v1/schools/:id`           | board         | Confirm mesas, enter totals by hand, change or close the code              |
@@ -309,7 +437,7 @@ USD, before the taxes that Argentine cards add. "National" is one party in all 1
 - The VPS and Fly.io sizes for national scale are estimates. Tapping would hold 1,800 requests a second for up to three hours, so there a load test decides the size.
 - Hetzner is cheap too (from EUR 5.99), but its small servers showed as unavailable, and they are in Europe.
 
-**In short:** the running count doesn't change the recommendation. Below 100 schools everything is nearly free, and at national scale the main options differ by about USD 15. Choose by who gets up to fix it on a Sunday. With Cloudflare or AWS there is no machine to fix. With a VPS it is you, but in Go and with tools you know.
+**In short:** neither the running count nor the QR changes the recommendation. The QR makes the server less urgent and a bad day less serious. Below 100 schools everything is nearly free, and at national scale the main options differ by about USD 15. Choose by who gets up to fix it on a Sunday. With Cloudflare or AWS there is no machine to fix. With a VPS it is you, but in Go and with tools you know.
 
 **Suggested spending:** free for development and rehearsals, then USD 5 in each month with a real election. For 2027 that is about USD 15.
 
@@ -324,28 +452,32 @@ USD, before the taxes that Argentine cards add. "National" is one party in all 1
 - **Real phones:** iPhone and Android, installed and in the browser, with flight mode.
 - **Practice mode:** an invented school with a full day in ten minutes. Fiscales can train with it, and it never mixes with real data.
 - **No deploys to production** in the 48 hours before an election.
-- **If the server fails on the day,** the board goes back to pasted summaries, with the numbers it already had.
+- **If the server fails on the day,** the board goes back to QR and pasted summaries, with the numbers it already had.
+- **QR:** the largest one, read between an old Android and an iPhone in both directions, in a dark classroom and with a cracked screen. Then the same mesa by QR and by server, in every order.
 
 ## Delivery
 
 Each step is one or more small PRs, and each one is useful or measurable alone.
 
-| Step | What                                                                            | Server | What it proves                                                                             | Aim                                                                    |
-| ---- | ------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| 1    | School board from pasted summaries and typed totals                             | no     | A fiscal general wants this screen                                                         | February                                                               |
-| 2    | Closing check for one mesa: padrón, app, urn                                    | no     | It finds real differences                                                                  | February                                                               |
-| 3    | API, school code, confirmation, deletion, limits. Hidden.                       | yes    | Rules, cost per school, sleeping sockets                                                   | March                                                                  |
-| 4    | Mesas share turnout, live board, privacy notice                                 | yes    | Fiscales turn it on, and it survives bad signal                                            | April 18, Santa Fe PASO, one school                                    |
-| 5    | Stages after 18:00 and the urn alert                                            | yes    | It changes where the fiscal general goes                                                   | June 13, Santa Fe general, one school                                  |
-| 6    | Running count and certificate, with one file per election. Practice mode first. | yes    | Fiscales enter it without missing bad ballots, and certificates match the published totals | June 13 in the same school if practice goes well, otherwise October 24 |
+| Step | What                                                                                   | Server | What it proves                                                                             | Aim                                   |
+| ---- | -------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ | ------------------------------------- |
+| 1    | School board from QR, pasted summaries and typed totals                                | no     | A fiscal general wants this screen, and scanning works on real phones                      | February                              |
+| 2    | Closing check for one mesa: padrón, app, urn. Also in the QR.                          | no     | It finds real differences                                                                  | April 18, Santa Fe PASO, one school   |
+| 3    | Running count and certificate, by QR, with one file per election. Practice mode first. | no     | Fiscales enter it without missing bad ballots, and certificates match the published totals | June 13, Santa Fe general, one school |
+| 4    | API, school code, confirmation, deletion, limits. Hidden.                              | yes    | Rules, cost per school, sleeping sockets                                                   | May                                   |
+| 5    | Live turnout, stages and urn alert, privacy notice                                     | yes    | Fiscales turn it on, and it survives bad signal                                            | June 13, the same school              |
+| 6    | Live running count and certificate                                                     | yes    | It arrives in time to change where the fiscal general goes                                 | October 24, national                  |
 
-Steps 3 to 6 need the app on Cloudflare first (see #17). The Netlify copy doesn't show the option.
+**The backend can wait until step 4.** The first three steps don't use it, and what happens on April 18 says whether it is needed at all.
+
+Steps 4 to 6 need the app on Cloudflare first (see #17). The Netlify copy doesn't show the option.
 
 ### When to stop
 
 - **After step 1:** fiscales generales keep using plain WhatsApp.
-- **After step 4:** fewer than half of the school's mesas report at least once an hour.
-- **During step 6:** in practice, fiscales miss bad ballots because of the phone. Then keep the stages and the certificate, and drop the running count.
+- **Before step 4:** walking and scanning turned out to be enough. Then there is no server to build, pay for or answer for. If it wasn't enough, signal decides: with signal build the server, without it test [Bluetooth](#what-would-change-the-pick).
+- **During step 3:** in practice, fiscales miss bad ballots because of the phone. Then keep the stages and the certificate, and drop the running count.
+- **After step 5:** fewer than half of the school's mesas report at least once an hour.
 
 ## Not in this plan
 
@@ -376,6 +508,15 @@ Steps 3 to 6 need the app on Cloudflare first (see #17). The Netlify copy doesn'
 - AWS: [Lightsail](https://aws.amazon.com/lightsail/pricing/), [Lambda](https://aws.amazon.com/lambda/pricing/), [DynamoDB](https://aws.amazon.com/dynamodb/pricing/on-demand/). São Paulo unit prices come from AWS's public price list files.
 - [Fly.io](https://docs.fly.io/about/pricing), [Supabase](https://supabase.com/pricing), [Hetzner](https://www.hetzner.com/cloud/cost-optimized/), [Cloud Run](https://cloud.google.com/run/pricing)
 - [WebKit bug 181849](https://bugs.webkit.org/show_bug.cgi?id=181849): installed apps on Apple phones don't share storage with Safari
+
+**Phone to phone**
+
+- QR: [barcode reader support](https://caniuse.com/mdn-api_barcodedetector), [iPhone camera permission, WebKit bug 327237](https://bugs.webkit.org/show_bug.cgi?id=327237), [`qr`](https://www.npmjs.com/package/qr)
+- NFC: [Web NFC in Chrome](https://developer.chrome.com/docs/capabilities/nfc), [support table](https://caniuse.com/webnfc), [iPhone reading stickers](https://developer.apple.com/documentation/corenfc/adding-support-for-background-tag-reading), [Android as a card](https://developer.android.com/develop/connectivity/nfc/hce), [Apple's approved uses](https://developer.apple.com/support/nfc-se-platform), [Android Beam](https://en.wikipedia.org/wiki/Android_Beam)
+- Local network: [Chrome's permission](https://developer.chrome.com/blog/local-network-access), [WebKit's change](https://github.com/WebKit/WebKit/pull/72974), [hidden local addresses](https://bloggeek.me/psa-mdns-and-local-ice-candidates-are-coming/), [Web Bluetooth support](https://caniuse.com/web-bluetooth)
+- Native: [Nearby Connections on iPhone](https://github.com/google/nearby/issues/1619), [Bluetooth in the background on iPhone](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html), [an Apple engineer on Android finding it](https://developer.apple.com/forums/thread/837516), [Ditto](https://docs.ditto.live/home/faq), [how phones message over Bluetooth](https://www.offlineprotocol.com/learning/bluetooth-le/how-do-iphone-and-android-message-over-bluetooth)
+- Platforms: [Capacitor](https://capacitorjs.com/docs), [its storage advice](https://capacitorjs.com/docs/guides/storage), [community Bluetooth plugin](https://github.com/capacitor-community/bluetooth-le), [paid Bluetooth plugin](https://capawesome.io/docs/sdks/capacitor/bluetooth-low-energy/), [Flutter Nearby plugin](https://pub.dev/packages/flutter_nearby_connections_plus), [Go on mobile](https://go.dev/wiki/Mobile)
+- Stores: [Apple's rules](https://developer.apple.com/app-store/review/guidelines/), [Apple's review times](https://developer.apple.com/distribute/app-review/), [Apple's fee](https://developer.apple.com/programs/enroll/), [Google's testing rule](https://support.google.com/googleplay/android-developer/answer/14151465), [Google's fee](https://support.google.com/googleplay/android-developer/answer/6112435), [Google on misleading content](https://support.google.com/googleplay/android-developer/answer/17006354), [public developer details](https://support.google.com/googleplay/android-developer/answer/13628312), [Android developer verification](https://developer.android.com/blog/posts/android-developer-verification-rolling-out-to-all-developers-on-play-console-and-android-developer-console)
 
 **How the prices were worked out**
 
