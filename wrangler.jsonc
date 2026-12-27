@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Must match the Worker's name in the Cloudflare dashboard, or the build fails.
+  "name": "contarvotantes",
+  "compatibility_date": "2026-12-27",
+  "assets": { "directory": "./dist" },
+  "workers_dev": true,
+  "preview_urls": true,
+  // `wrangler preview` needs this block to exist, even when it is empty.
+  "previews": {},
+}
