@@ -66,7 +66,7 @@ export const singleMesaStore = (tally = emptyTally()): TallyStore => ({
 export const getActiveMesa = (store: TallyStore): Mesa =>
   store.mesas.find(({ id }) => id === store.activeId)!;
 
-export const highestOrden = (entries: Entry[]) =>
+const highestOrden = (entries: Entry[]) =>
   entries.reduce((highest, { orden }) => Math.max(highest, orden), 0);
 
 export const padronPage = (orden: number, perPage: number) =>
