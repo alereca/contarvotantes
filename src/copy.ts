@@ -3,6 +3,10 @@ const time = new Intl.DateTimeFormat('es-AR', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+const day = new Intl.DateTimeFormat('es-AR', {
+  day: 'numeric',
+  month: 'numeric',
+});
 const decimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
 
 export const copy = {
@@ -93,6 +97,14 @@ export const copy = {
     `${value} ${value === 1 ? 'votante' : 'votantes'}`,
   shareSummary: 'Compartir resumen',
   shareTime: (at: number) => `Actualizado a las ${time.format(at)}`,
+  shareReport: (seq: number, now: Date, phone: string) =>
+    `Informe ${seq} · ${now.getDate()}/${now.getMonth() + 1} · ${phone}`,
+  shareMesa: {
+    title: '¿Qué mesa es?',
+    hint: 'Con el número, el fiscal general sabe de qué mesa es este resumen.',
+    save: 'Guardar y compartir',
+    skip: 'Compartir sin número',
+  },
   summaryCopied: 'Resumen copiado. Pegalo en WhatsApp o donde quieras.',
   summaryCopyError: 'No se pudo copiar el resumen.',
   summaryExport: 'Respaldo y exportación',
@@ -116,6 +128,78 @@ export const copy = {
     last: 'No podés eliminar la única mesa.',
     duplicateNumber: 'Ya hay una mesa con ese número. Ingresá otro.',
     numberRequired: 'Ya hay una mesa sin número. Ingresá un número de mesa.',
+  },
+  school: {
+    title: 'Escuela',
+    toggle: 'Tablero de la escuela',
+    toggleHint:
+      'Para fiscales generales: reuní los totales de todas las mesas en este teléfono.',
+    empty: 'Todavía no hay mesas en el tablero.',
+    emptyHint:
+      'Pegá los resúmenes que mandan los fiscales, o cargá los totales a mano.',
+    keptHint:
+      'Guarda solo totales y queda en este teléfono. Cada número se borra a los 15 días.',
+    paste: 'Pegar resúmenes',
+    type: 'Cargar a mano',
+    totals: (voted: number, electors: number, mesas: number) =>
+      `Votaron ${voted} de ${electors} electores en ${mesas} ${mesas === 1 ? 'mesa' : 'mesas'}`,
+    source: { paste: 'pegado', hand: 'a mano' },
+    age: (at: number, now: number) => {
+      const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+      if (minutes < 1) return 'recién';
+      return minutes < 60
+        ? `hace ${minutes} min`
+        : `hace ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+    },
+    otherDay: (at: number) => `del ${day.format(at)}`,
+    otherDayAlert:
+      'Hay números de otro día. No se suman al total. Vaciá el tablero para empezar de nuevo.',
+    clear: 'Vaciar tablero',
+    clearConfirm: (mesas: number) =>
+      `Se ${mesas === 1 ? 'va a borrar 1 mesa' : `van a borrar ${mesas} mesas`} de este tablero. Los registros de tu propia mesa no cambian.`,
+    edit: (mesa: string) => `Corregir ${mesa}`,
+    removeMesa: 'Quitar del tablero',
+    typeHint:
+      'El número queda marcado "a mano" hasta que pegues un resumen más nuevo de esa mesa.',
+    votedField: 'Votaron',
+    mesaRequired: 'Ingresá el número de mesa.',
+    electorsInvalid: (max: number) =>
+      `El total de electores tiene que ser un número del 1 al ${max}.`,
+    votedInvalid: (max: number) =>
+      `Los que votaron tienen que ser un número del 0 al ${max}.`,
+    pasteHint:
+      'Copiá los mensajes del grupo, uno o varios, y pegalos juntos. Nada cambia hasta que confirmes.',
+    pasteInput: 'Resúmenes de las mesas',
+    nothingFound: 'No se encontró ningún resumen en el texto.',
+    nothingNew: 'No hay nada nuevo para el tablero.',
+    undated:
+      'Algunos resúmenes no dicen de qué día son. Revisá que sean de hoy.',
+    old: (count: number) =>
+      count === 1
+        ? '1 resumen repetido o más viejo que el tablero no se usa.'
+        : `${count} resúmenes repetidos o más viejos que el tablero no se usan.`,
+    skippedDay: (count: number) =>
+      count === 1
+        ? '1 resumen es de otro día y no se usa.'
+        : `${count} resúmenes son de otro día y no se usan.`,
+    unreadable: (count: number) =>
+      count === 1
+        ? '1 resumen no se pudo leer. Cargá esa mesa a mano.'
+        : `${count} resúmenes no se pudieron leer. Cargá esas mesas a mano.`,
+    change: (previous: number | undefined, next: number, electors: number) =>
+      previous === undefined
+        ? `${next} de ${electors}`
+        : `${previous} → ${next} de ${electors}`,
+    otherPhone: (mesa: string) =>
+      `La ${mesa.toLowerCase()} cambió de teléfono. Marcala si es el relevo.`,
+    warnings: {
+      future: 'La hora es posterior a la de este teléfono.',
+      fewer: 'Tiene menos votantes que el tablero.',
+    },
+    repeatedMesa: 'Esa mesa ya está en la lista.',
+    alreadyNewer: 'El tablero ya tiene un número más nuevo de esa mesa.',
+    confirm: (count: number) =>
+      count === 1 ? 'Actualizar 1 mesa' : `Actualizar ${count} mesas`,
   },
   handover: {
     copy: 'Copiar código de relevo',

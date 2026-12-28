@@ -7,6 +7,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import NightsStayOutlinedIcon from '@mui/icons-material/NightsStayOutlined';
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {
   Alert,
@@ -38,6 +39,7 @@ import MesasDialog from './components/MesasDialog';
 import PadronView from './components/PadronView';
 import RecoveryScreen from './components/RecoveryScreen';
 import ResumenView from './components/ResumenView';
+import SchoolView from './components/SchoolView';
 import SettingsDialog from './components/SettingsDialog';
 import { copy } from './copy';
 import { type HandoverOptions } from './domain/handover';
@@ -56,15 +58,21 @@ import {
 } from './domain/tally';
 import { createAppTheme, DARK_MODE_QUERY, THEME_KEY } from './theme';
 import { useOnlineStatus } from './useOnlineStatus';
+import { useSchool } from './useSchool';
 import { useTally } from './useTally';
 import { useWakeLock } from './useWakeLock';
 
+const schoolTab = {
+  value: 'escuela',
+  label: copy.school.title,
+  Icon: SchoolOutlinedIcon,
+} as const;
 const navigation = [
   { value: 'cargar', label: copy.cargar, Icon: DialpadIcon },
   { value: 'padron', label: copy.padron, Icon: MenuBookOutlinedIcon },
   { value: 'resumen', label: copy.resumen, Icon: DonutLargeOutlinedIcon },
 ] as const;
-type View = (typeof navigation)[number]['value'];
+type View = (typeof navigation)[number]['value'] | typeof schoolTab.value;
 
 const getPreference = (): PaletteMode | null => {
   try {
@@ -89,6 +97,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
   } = useTally();
   const online = useOnlineStatus();
   const wakeLock = useWakeLock();
+  const school = useSchool();
   const reloadApproved = useRef(false);
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -97,7 +106,11 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     // A worker activated by another tab must not interrupt entry here.
     onNeedReload() {},
   });
-  const [view, setView] = useState<View>('cargar');
+  const [chosenView, setView] = useState<View>(
+    school.enabled ? schoolTab.value : 'cargar',
+  );
+  const view =
+    chosenView === schoolTab.value && !school.enabled ? 'cargar' : chosenView;
   const [showSettings, setShowSettings] = useState(false);
   const [showMesas, setShowMesas] = useState<'manage' | 'add' | null>(null);
   const [showHandover, setShowHandover] = useState(false);
@@ -130,7 +143,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
     setFocusRequest(null);
   }
   const hasUnsavedChanges = stored.status === 'ok' && !stored.saved;
-  const reloadBlocked = hasUnsavedChanges || pendingWrites > 0;
+  const reloadBlocked = hasUnsavedChanges || pendingWrites > 0 || !school.saved;
 
   useLayoutEffect(() => {
     if (reloadBlocked) reloadApproved.current = false;
@@ -463,11 +476,19 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
             </Box>
             {(desktop || view !== 'cargar') && (
               <Stack spacing={2}>
+                {school.enabled && (desktop || view === schoolTab.value) && (
+                  <SchoolView
+                    school={school.school}
+                    saved={school.saved}
+                    onUpdate={school.update}
+                  />
+                )}
                 {(desktop || view === 'resumen') && (
                   <ResumenView
                     key={activeMesa.id}
                     tally={activeMesa.tally}
                     onImport={() => setShowHandover(true)}
+                    onSaveMesa={(mesa) => saveConfig({ mesa })}
                   />
                 )}
                 {(desktop || view === 'padron') && (
@@ -519,28 +540,30 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
                 },
               }}
             >
-              {navigation.map(({ value, label, Icon }) => (
-                <BottomNavigationAction
-                  key={value}
-                  aria-current={view === value ? 'page' : undefined}
-                  label={label}
-                  value={value}
-                  icon={
-                    <Box
-                      className="nav-icon"
-                      sx={{
-                        display: 'grid',
-                        placeItems: 'center',
-                        minWidth: 48,
-                        minHeight: 28,
-                        borderRadius: 2,
-                      }}
-                    >
-                      <Icon fontSize="small" />
-                    </Box>
-                  }
-                />
-              ))}
+              {[...navigation, ...(school.enabled ? [schoolTab] : [])].map(
+                ({ value, label, Icon }) => (
+                  <BottomNavigationAction
+                    key={value}
+                    aria-current={view === value ? 'page' : undefined}
+                    label={label}
+                    value={value}
+                    icon={
+                      <Box
+                        className="nav-icon"
+                        sx={{
+                          display: 'grid',
+                          placeItems: 'center',
+                          minWidth: 48,
+                          minHeight: 28,
+                          borderRadius: 2,
+                        }}
+                      >
+                        <Icon fontSize="small" />
+                      </Box>
+                    }
+                  />
+                ),
+              )}
             </BottomNavigation>
           )}
           {showSettings && (
@@ -548,6 +571,7 @@ function TallyApp({ onToggleTheme }: { onToggleTheme: () => void }) {
               key={activeMesa.id}
               tally={activeMesa.tally}
               wakeLock={wakeLock}
+              schoolBoard={school}
               onSave={saveConfig}
               onClose={() => setShowSettings(false)}
               onNewDay={newDay}

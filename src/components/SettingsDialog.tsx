@@ -33,6 +33,10 @@ interface SettingsDialogProps {
     supported: boolean;
     setPreference: (enabled: boolean) => void;
   };
+  schoolBoard: {
+    enabled: boolean;
+    setPreference: (enabled: boolean) => void;
+  };
 }
 
 export default function SettingsDialog({
@@ -44,6 +48,7 @@ export default function SettingsDialog({
   onOpenMesas,
   onDeleteMesa,
   wakeLock,
+  schoolBoard,
 }: SettingsDialogProps) {
   const [initialConfig] = useState(() => getConfig(tally));
   const [config, setConfig] = useState(initialConfig);
@@ -53,6 +58,7 @@ export default function SettingsDialog({
   const heading = useId();
   const description = useId();
   const wakeLockHint = useId();
+  const schoolHint = useId();
 
   const set = (field: keyof TallyConfig, value: string) => {
     setConfig((current) => ({ ...current, [field]: value }));
@@ -164,6 +170,24 @@ export default function SettingsDialog({
               {wakeLock.supported
                 ? copy.wakeLockHint
                 : copy.wakeLockUnsupported}
+            </FormHelperText>
+          </Box>
+          <Box sx={{ mt: 1 }}>
+            <FormControlLabel
+              label={copy.school.toggle}
+              control={
+                <Switch
+                  checked={schoolBoard.enabled}
+                  onChange={(_, enabled) => schoolBoard.setPreference(enabled)}
+                  inputProps={{
+                    role: 'switch',
+                    'aria-describedby': schoolHint,
+                  }}
+                />
+              }
+            />
+            <FormHelperText id={schoolHint}>
+              {copy.school.toggleHint}
             </FormHelperText>
           </Box>
           <Divider sx={{ my: 2 }} />
