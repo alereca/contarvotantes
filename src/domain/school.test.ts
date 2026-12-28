@@ -403,9 +403,13 @@ describe('storage', () => {
     );
     expect(saveSchool(school)).toBe(true);
     expect(loadSchool(now)).toEqual(school);
-    expect(loadSchool(local(12, 1, 28)).mesas.map(({ mesa }) => mesa)).toEqual([
-      '2',
-    ]);
+    const lastDay = local(12, 1, 28);
+    expect(loadSchool(lastDay).mesas.map(({ mesa }) => mesa)).toEqual(['2']);
+    // Gone from storage too, not only from the board.
+    expect(JSON.parse(localStorage.getItem(SCHOOL_KEY)!)).toEqual(
+      loadSchool(lastDay),
+    );
+    expect(loadSchool(now)).not.toEqual(school);
   });
 
   it('starts empty from data it does not understand, and skips broken mesas', () => {
@@ -437,17 +441,22 @@ describe('report numbers', () => {
     expect(nextReportId().seq).toBe(1);
   });
 
-  it('keeps counting when storage is full', () => {
-    const { phone } = nextReportId();
+  it('counts as a new phone while storage is full, so no number repeats', () => {
+    const before = nextReportId().phone;
     const full = vi
       .spyOn(Storage.prototype, 'setItem')
       .mockImplementation(() => {
         throw new DOMException('Full', 'QuotaExceededError');
       });
+    const { phone, seq } = nextReportId();
+    expect(phone).not.toBe(before);
+    expect(seq).toBe(1);
     expect(nextReportId()).toEqual({ phone, seq: 2 });
-    expect(nextReportId()).toEqual({ phone, seq: 3 });
     full.mockRestore();
-    expect(nextReportId()).toEqual({ phone, seq: 4 });
-    expect(JSON.parse(localStorage.getItem(PHONE_KEY)!).seq).toBe(4);
+    expect(nextReportId()).toEqual({ phone, seq: 3 });
+    expect(JSON.parse(localStorage.getItem(PHONE_KEY)!)).toEqual({
+      phone,
+      seq: 3,
+    });
   });
 });

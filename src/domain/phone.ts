@@ -39,8 +39,11 @@ export const nextReportId = (): ReportId => {
   try {
     localStorage.setItem(PHONE_KEY, JSON.stringify(next));
     unsaved = null;
+    return next;
   } catch {
-    unsaved = next;
+    // Reopening the app would give this number again, and boards ignore
+    // repeats. As a new phone, they ask instead.
+    unsaved = unsaved ? next : { phone: newPhoneId(), seq: 1 };
+    return unsaved;
   }
-  return next;
 };

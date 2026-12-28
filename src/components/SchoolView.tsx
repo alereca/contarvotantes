@@ -214,7 +214,7 @@ export default function SchoolView({
         {copy.school.keptHint}
       </Typography>
       {dialog === 'paste' && (
-        <PasteDialog school={school} onClose={close} onApply={update} />
+        <PasteDialog school={school} onClose={close} onUpdate={onUpdate} />
       )}
       {(dialog === 'type' || (dialog && typeof dialog === 'object')) && (
         <HandTotalsDialog

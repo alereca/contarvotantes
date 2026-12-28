@@ -19,6 +19,7 @@ import { copy } from '../copy';
 import {
   applyReport,
   findMesa,
+  hasNewConcern,
   isSafe,
   judgeRow,
   previewPaste,
@@ -30,13 +31,13 @@ import { mesaNumberKey } from '../domain/tally';
 interface PasteDialogProps {
   school: School;
   onClose: () => void;
-  onApply: (change: (school: School) => School) => void;
+  onUpdate: (change: (school: School) => School) => void;
 }
 
 export default function PasteDialog({
   school,
   onClose,
-  onApply,
+  onUpdate,
 }: PasteDialogProps) {
   const heading = useId();
   const description = useId();
@@ -44,54 +45,66 @@ export default function PasteDialog({
   /** Only what the person changed; the rest follows `isSafe`. */
   const [choices, setChoices] = useState<Record<number, boolean>>({});
   const [numbers, setNumbers] = useState<Record<number, string>>({});
+  const [judged, setJudged] = useState(school);
+  if (school !== judged) {
+    // Another tab changed the board, so the rows can mean something else now.
+    setJudged(school);
+    setChoices({});
+    setNumbers({});
+  }
 
   const preview = previewPaste(school, text, now);
-  const named = new Set(
-    preview.rows.flatMap(({ mesa }) => (mesa ? [mesaNumberKey(mesa)] : [])),
+  const taken = new Set(
+    preview.rows.flatMap((row, index) =>
+      row.mesa !== null && (choices[index] ?? isSafe(row))
+        ? [mesaNumberKey(row.mesa)]
+        : [],
+    ),
   );
   const rows = preview.rows.map((original, index) => {
     if (original.mesa !== null)
-      return { row: original, unnamed: false, error: null };
+      return {
+        row: original,
+        unnamed: false,
+        error: null,
+        checked: choices[index] ?? isSafe(original),
+      };
     const mesa = numbers[index]?.trim() ?? '';
     const row: PasteRow = mesa
       ? judgeRow(findMesa(school, mesa), { ...original, mesa }, now)
       : original;
-    const repeated =
-      named.has(mesaNumberKey(mesa)) ||
-      preview.rows.some(
-        ({ mesa: other }, position) =>
-          other === null &&
-          position < index &&
-          mesaNumberKey(numbers[position] ?? '') === mesaNumberKey(mesa),
-      );
     const error = !mesa
       ? null
-      : repeated
+      : taken.has(mesaNumberKey(mesa))
         ? copy.school.repeatedMesa
         : row.verdict === 'old'
           ? copy.school.alreadyNewer
           : null;
-    return { row, unnamed: true, error };
+    const checked = !!mesa && !error && (choices[index] ?? isSafe(row));
+    if (checked) taken.add(mesaNumberKey(mesa));
+    return { row, unnamed: true, error, checked };
   });
-  const usable = ({ row, error }: (typeof rows)[number]) =>
-    row.mesa !== null && error === null;
-  const checked = rows.map(
-    (entry, index) => usable(entry) && (choices[index] ?? isSafe(entry.row)),
-  );
-  const chosen = rows.filter((_, index) => checked[index]);
+  const chosen = rows.filter(({ checked }) => checked);
   const mesaCount = new Set(chosen.map(({ row }) => mesaNumberKey(row.mesa!)))
     .size;
 
-  const apply = () =>
-    onApply((latest) =>
-      chosen.reduce((board, { row }) => {
-        // Another tab may have moved on since this preview.
-        const { verdict } = judgeRow(findMesa(board, row.mesa!), row, now);
-        return verdict === 'old'
-          ? board
-          : applyReport(board, row.mesa!, row.report);
-      }, latest),
-    );
+  const apply = () => {
+    let applied = false;
+    onUpdate((latest) => {
+      // Another tab may have moved on. Then the preview shows the new board.
+      if (chosen.some(({ row }) => hasNewConcern(latest, row, now)))
+        return latest;
+      applied = true;
+      return chosen.reduce(
+        (board, { row }) =>
+          judgeRow(findMesa(board, row.mesa!), row, now).verdict === 'old'
+            ? board
+            : applyReport(board, row.mesa!, row.report),
+        latest,
+      );
+    });
+    if (applied) onClose();
+  };
 
   const messages = [
     preview.oldCount > 0 && copy.school.old(preview.oldCount),
@@ -141,7 +154,7 @@ export default function PasteDialog({
           {rows.length > 0 && (
             <List disablePadding aria-label={copy.school.pasteInput}>
               {rows.map((entry, index) => {
-                const { row, unnamed, error } = entry;
+                const { row, unnamed, error, checked } = entry;
                 const name =
                   row.mesa === null
                     ? copy.mesas.unnamed
@@ -162,8 +175,8 @@ export default function PasteDialog({
                     <FormControlLabel
                       control={
                         <Checkbox
-                          checked={checked[index]}
-                          disabled={!usable(entry)}
+                          checked={checked}
+                          disabled={row.mesa === null || error !== null}
                           onChange={(_, value) =>
                             setChoices({ ...choices, [index]: value })
                           }

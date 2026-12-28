@@ -40,6 +40,24 @@ const summary = (
     .filter(Boolean)
     .join('\n');
 
+/** Saves from another tab, before this one hears about it. */
+const changeElsewhere = (
+  mesa: string,
+  voted: number,
+  phone: string,
+  seq: number,
+) => {
+  const at = Date.now() - 60_000;
+  const report = { voted, electors: 350, at, source: 'paste', phone, seq };
+  localStorage.setItem(
+    SCHOOL_KEY,
+    JSON.stringify({
+      version: 1,
+      mesas: [{ mesa, report, phone, seqs: { [phone]: seq } }],
+    }),
+  );
+};
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(new Date(2027, 5, 13, 14, 30));
@@ -143,6 +161,46 @@ describe('school board', () => {
     await user.type(number, '6');
     await click(user, 'Actualizar 2 mesas');
     expect(stored().mesas.map(({ mesa }) => mesa)).toEqual(['5', '6']);
+  });
+
+  it('counts a mesa as taken only while its row is ticked', async () => {
+    const { user } = setup();
+    await paste(
+      user,
+      [
+        summary('Mesa 7', 100, '13:00'),
+        summary(
+          'Resumen de la jornada',
+          120,
+          '14:00',
+          'Informe 1 · 13/6 · bbbb',
+        ),
+      ].join('\n'),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '7',
+    );
+    expect(screen.getByText('Esa mesa ya está en la lista.')).toBeVisible();
+    await user.click(screen.getAllByRole('checkbox')[0]);
+    await click(user, 'Actualizar 1 mesa');
+    expect(stored().mesas).toMatchObject([
+      { mesa: '7', report: { voted: 120, phone: 'bbbb' } },
+    ]);
+  });
+
+  it('asks again when another tab changed the phone of a mesa', async () => {
+    const { user } = setup();
+    await paste(user, summary('Mesa 1', 120, '14:00'));
+    changeElsewhere('1', 140, 'bbbb', 1);
+    await click(user, 'Actualizar 1 mesa');
+    expect(stored().mesas[0].report.voted).toBe(140);
+    expect(screen.getByRole('dialog')).toHaveTextContent('cambió de teléfono');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox'));
+    await click(user, 'Actualizar 1 mesa');
+    expect(stored().mesas[0].report.voted).toBe(120);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('says when there is nothing to use', async () => {
