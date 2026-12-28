@@ -203,6 +203,67 @@ describe('school board', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('drops a tick when its row gets another mesa', async () => {
+    const { user } = setup();
+    changeElsewhere('1', 120, 'k3f9', 5);
+    act(
+      () =>
+        void window.dispatchEvent(
+          new StorageEvent('storage', { key: SCHOOL_KEY }),
+        ),
+    );
+    await paste(
+      user,
+      summary('Resumen de la jornada', 80, '13:00', 'Informe 1 · 13/6 · cccc'),
+    );
+    const number = screen.getByRole('textbox', { name: 'Número de mesa' });
+    await user.type(number, '1');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    await user.clear(number);
+    await user.type(number, '01');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+  });
+
+  it('keeps what was unticked and typed when another tab saves', async () => {
+    const { user } = setup();
+    await paste(
+      user,
+      [
+        summary('Mesa 1', 100, '13:00'),
+        summary('Mesa 2', 90, '13:00', 'Informe 1 · 13/6 · bbbb'),
+        summary(
+          'Resumen de la jornada',
+          80,
+          '13:00',
+          'Informe 1 · 13/6 · cccc',
+        ),
+      ].join('\n'),
+    );
+    await user.click(screen.getByRole('checkbox', { name: /Mesa 2/ }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '3',
+    );
+    changeElsewhere('1', 120, 'k3f9', 5);
+    act(
+      () =>
+        void window.dispatchEvent(
+          new StorageEvent('storage', { key: SCHOOL_KEY }),
+        ),
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByRole('checkbox', { name: /Mesa 2/ })).not.toBeChecked();
+    await click(user, 'Actualizar 1 mesa');
+    expect(
+      stored().mesas.map(({ mesa, report }) => [mesa, report.voted]),
+    ).toEqual([
+      ['1', 120],
+      ['3', 80],
+    ]);
+  });
+
   it('says when there is nothing to use', async () => {
     const { user } = setup();
     await paste(user, 'Buenas, ¿alguien tiene agua?');

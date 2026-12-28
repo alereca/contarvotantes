@@ -18,8 +18,8 @@ import {
 import { copy } from '../copy';
 import {
   applyReport,
+  concernsOf,
   findMesa,
-  hasNewConcern,
   isSafe,
   judgeRow,
   previewPaste,
@@ -34,6 +34,17 @@ interface PasteDialogProps {
   onUpdate: (change: (school: School) => School) => void;
 }
 
+/** Names each row by what was pasted, which stays when the board changes. */
+const keysOf = (rows: PasteRow[]) => {
+  const seen = new Map<string, number>();
+  return rows.map(({ mesa, report }) => {
+    const key = JSON.stringify([mesa, report]);
+    const repeat = seen.get(key) ?? 0;
+    seen.set(key, repeat + 1);
+    return `${key} ${repeat}`;
+  });
+};
+
 export default function PasteDialog({
   school,
   onClose,
@@ -42,34 +53,43 @@ export default function PasteDialog({
   const heading = useId();
   const description = useId();
   const [{ text, now }, setInput] = useState({ text: '', now: 0 });
-  /** Only what the person changed; the rest follows `isSafe`. */
-  const [choices, setChoices] = useState<Record<number, boolean>>({});
-  const [numbers, setNumbers] = useState<Record<number, string>>({});
-  const [judged, setJudged] = useState(school);
-  if (school !== judged) {
-    // Another tab changed the board, so the rows can mean something else now.
-    setJudged(school);
-    setChoices({});
-    setNumbers({});
-  }
+  /**
+   * What the person changed, by `keysOf`; the rest follows `isSafe`. A tick
+   * holds the concerns it accepted, because another tab can add one later.
+   */
+  const [choices, setChoices] = useState<
+    Record<string, false | ReturnType<typeof concernsOf> | undefined>
+  >({});
+  const [numbers, setNumbers] = useState<Record<string, string>>({});
 
   const preview = previewPaste(school, text, now);
+  const keys = keysOf(preview.rows);
+  const isTicked = (row: PasteRow, key: string) => {
+    const accepted = choices[key];
+    if (accepted === undefined) return isSafe(row);
+    return (
+      accepted !== false &&
+      concernsOf(row).every((concern) => accepted.includes(concern))
+    );
+  };
   const taken = new Set(
     preview.rows.flatMap((row, index) =>
-      row.mesa !== null && (choices[index] ?? isSafe(row))
+      row.mesa !== null && isTicked(row, keys[index])
         ? [mesaNumberKey(row.mesa)]
         : [],
     ),
   );
   const rows = preview.rows.map((original, index) => {
+    const key = keys[index];
     if (original.mesa !== null)
       return {
+        key,
         row: original,
         unnamed: false,
         error: null,
-        checked: choices[index] ?? isSafe(original),
+        checked: isTicked(original, key),
       };
-    const mesa = numbers[index]?.trim() ?? '';
+    const mesa = numbers[key]?.trim() ?? '';
     const row: PasteRow = mesa
       ? judgeRow(findMesa(school, mesa), { ...original, mesa }, now)
       : original;
@@ -80,9 +100,9 @@ export default function PasteDialog({
         : row.verdict === 'old'
           ? copy.school.alreadyNewer
           : null;
-    const checked = !!mesa && !error && (choices[index] ?? isSafe(row));
+    const checked = !!mesa && !error && isTicked(row, key);
     if (checked) taken.add(mesaNumberKey(mesa));
-    return { row, unnamed: true, error, checked };
+    return { key, row, unnamed: true, error, checked };
   });
   const chosen = rows.filter(({ checked }) => checked);
   const mesaCount = new Set(chosen.map(({ row }) => mesaNumberKey(row.mesa!)))
@@ -92,8 +112,12 @@ export default function PasteDialog({
     let applied = false;
     onUpdate((latest) => {
       // Another tab may have moved on. Then the preview shows the new board.
-      if (chosen.some(({ row }) => hasNewConcern(latest, row, now)))
-        return latest;
+      const changed = chosen.some(({ row }) => {
+        const accepted = concernsOf(row);
+        const next = judgeRow(findMesa(latest, row.mesa!), row, now);
+        return concernsOf(next).some((concern) => !accepted.includes(concern));
+      });
+      if (changed) return latest;
       applied = true;
       return chosen.reduce(
         (board, { row }) =>
@@ -153,8 +177,8 @@ export default function PasteDialog({
           )}
           {rows.length > 0 && (
             <List disablePadding aria-label={copy.school.pasteInput}>
-              {rows.map((entry, index) => {
-                const { row, unnamed, error, checked } = entry;
+              {rows.map((entry) => {
+                const { key, row, unnamed, error, checked } = entry;
                 const name =
                   row.mesa === null
                     ? copy.mesas.unnamed
@@ -167,7 +191,7 @@ export default function PasteDialog({
                 ].filter((note) => note !== false);
                 return (
                   <ListItem
-                    key={index}
+                    key={key}
                     disableGutters
                     divider
                     sx={{ display: 'block' }}
@@ -178,7 +202,10 @@ export default function PasteDialog({
                           checked={checked}
                           disabled={row.mesa === null || error !== null}
                           onChange={(_, value) =>
-                            setChoices({ ...choices, [index]: value })
+                            setChoices({
+                              ...choices,
+                              [key]: value && concernsOf(row),
+                            })
                           }
                         />
                       }
@@ -212,16 +239,15 @@ export default function PasteDialog({
                         label={copy.mesaField}
                         size="small"
                         fullWidth
-                        value={numbers[index] ?? ''}
+                        value={numbers[key] ?? ''}
                         error={error !== null}
                         helperText={error}
                         inputProps={{ inputMode: 'numeric' }}
-                        onChange={(event) =>
-                          setNumbers({
-                            ...numbers,
-                            [index]: event.target.value,
-                          })
-                        }
+                        onChange={(event) => {
+                          setNumbers({ ...numbers, [key]: event.target.value });
+                          // A tick was about the mesa that was there before.
+                          setChoices({ ...choices, [key]: undefined });
+                        }}
                         sx={{ my: 1 }}
                       />
                     )}

@@ -262,14 +262,11 @@ export const judgeRow = (
 export const isSafe = ({ verdict, warnings }: PasteRow) =>
   (verdict === 'new' || verdict === 'newer') && warnings.length === 0;
 
-/** Whether a row needs an answer now that its preview didn't ask for. */
-export const hasNewConcern = (school: School, row: PasteRow, now: number) => {
-  const next = judgeRow(findMesa(school, row.mesa!), row, now);
-  return (
-    (next.verdict === 'otherPhone' && row.verdict !== 'otherPhone') ||
-    next.warnings.some((warning) => !row.warnings.includes(warning))
-  );
-};
+/** What a person has to accept before a row changes the board. */
+export const concernsOf = ({ verdict, warnings }: PasteRow) => [
+  ...(verdict === 'otherPhone' ? (['otherPhone'] as const) : []),
+  ...warnings,
+];
 
 /** The last report of each phone. Undated ones only count when alone. */
 const latestPerPhone = (summaries: PastedSummary[]) => {
