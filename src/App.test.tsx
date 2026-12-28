@@ -688,6 +688,7 @@ describe('unreadable saved data', () => {
         name: 'Borrar y empezar',
       }),
     );
+    await settleWrite();
 
     expect(turnout(0, 350)).toBeInTheDocument();
     expect(storedTally()?.entries).toEqual([]);
