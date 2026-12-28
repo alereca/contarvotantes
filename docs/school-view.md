@@ -19,6 +19,8 @@ A _fiscal general_ covers every mesa a party has in one school. Today this app s
 3. **Our own results are news from 18:00 to 21:00.** In October 2025 the official count had over 90% of mesas by 21:15. The running count is what fills those three hours.
 4. **Running a server makes you responsible for the data.** Today there is none to be responsible for.
 
+**Does it exist already?** Not without a server. Two public projects already cover much of the server steps, and one of them, Urna Abierta, should be tried before writing our own. See [similar platforms](school-view-options.md#similar-platforms).
+
 ### Decisions for you
 
 | #   | Decision                                                                                        | My pick                                                                                                                                                                   |
@@ -343,15 +345,15 @@ Count reports accepted and refused by reason, schools active, open sockets, erro
 
 Each step is one or more small PRs, and each one is useful or measurable alone.
 
-| Step | What                                                                                   | Server | What it proves                                                                             | Aim                                                   |
-| ---- | -------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| 1a   | School board from pasted summaries and typed totals. No new dependency, no camera.     | no     | A fiscal general wants this screen                                                         | January                                               |
-| 1b   | QR, with the `qr` library                                                              | no     | Scanning works on real phones                                                              | February                                              |
-| 2    | Closing check for one mesa: padrón, app, urn. Also in the QR.                          | no     | It finds real differences                                                                  | April 18, Santa Fe PASO, one school                   |
-| 3    | Running count and certificate, by QR, with one file per election. Practice mode first. | no     | Fiscales enter it without missing bad ballots, and certificates match the published totals | June 13, Santa Fe general, one school                 |
-| 4    | API, school code, confirmation, deletion, limits. Hidden.                              | yes    | Rules, cost per school, sleeping sockets                                                   | July, only if June 13 shows the need                  |
-| 5    | Live turnout, stages and urn alert, privacy notice                                     | yes    | Fiscales turn it on, and it survives bad signal                                            | September, a rehearsal with real phones in one school |
-| 6    | Live running count and certificate                                                     | yes    | It arrives in time to change where the fiscal general goes                                 | October 24, national, the same school as in June      |
+| Step | What                                                                                   | Server | What it proves                                                                             | Aim                                                                    |
+| ---- | -------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| 1a   | School board from pasted summaries and typed totals. No new dependency, no camera.     | no     | A fiscal general wants this screen                                                         | January                                                                |
+| 1b   | QR, with the `qr` library                                                              | no     | Scanning works on real phones                                                              | February                                                               |
+| 2    | Closing check for one mesa: padrón, app, urn. Also in the QR.                          | no     | It finds real differences                                                                  | April 18, Santa Fe PASO, one school                                    |
+| 3    | Running count and certificate, by QR, with one file per election. Practice mode first. | no     | Fiscales enter it without missing bad ballots, and certificates match the published totals | June 13, Santa Fe general, one school                                  |
+| 4    | API, school code, confirmation, deletion, limits. Hidden.                              | yes    | Rules, cost per school, sleeping sockets                                                   | July, only if June 13 shows the need and Urna Abierta doesn't cover it |
+| 5    | Live turnout, stages and urn alert, privacy notice                                     | yes    | Fiscales turn it on, and it survives bad signal                                            | September, a rehearsal with real phones in one school                  |
+| 6    | Live running count and certificate                                                     | yes    | It arrives in time to change where the fiscal general goes                                 | October 24, national, the same school as in June                       |
 
 **The backend can wait until after June 13.** The first three steps don't use it. April 18 only tests turnout and the closing check, in one school. June 13 is the first real test of the running count by QR, which is what fills 18:00 to 21:00. Deciding on a server before that would be a guess.
 
@@ -362,7 +364,7 @@ Steps 4 to 6 need the app on Cloudflare first (see #17). The Netlify copy doesn'
 ### When to stop
 
 - **After step 1a:** fiscales generales keep using plain WhatsApp.
-- **Before step 4, with the results of June 13:** walking and scanning turned out to be enough, count included. That means that every mesa was scanned at least every 30 minutes from 18:00 on. Then there is no server to build, pay for or answer for. If it wasn't enough, signal decides: with signal build the server, without it test [Bluetooth](school-view-options.md#what-would-change-the-pick).
+- **Before step 4, with the results of June 13:** walking and scanning turned out to be enough, count included. That means that every mesa was scanned at least every 30 minutes from 18:00 on. Then there is no server to build, pay for or answer for. If it wasn't enough, signal decides: with signal, rehearse once with [Urna Abierta](school-view-options.md#what-it-means-for-this-plan) and build our own server only if it is too much for one school. Without signal, test [Bluetooth](school-view-options.md#what-would-change-the-pick).
 - **During step 3:** in practice mode, fiscales miss bad ballots because of the phone. Then keep the stages and the certificate, and drop the running count.
 - **After step 5:** fewer than half of the school's mesas report at least once an hour.
 

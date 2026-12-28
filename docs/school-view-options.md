@@ -1,6 +1,53 @@
 # School view: options compared
 
-The comparisons behind [the plan](school-view.md): web or native app, one copy or many, where to host it, and what it costs. None of it is needed for the steps without a server. Links are in the plan's [Sources](school-view.md#sources).
+The comparisons behind [the plan](school-view.md): similar platforms, web or native app, one copy or many, where to host it, and what it costs. None of it is needed for the steps without a server. Links are in the plan's [Sources](school-view.md#sources).
+
+## Similar platforms
+
+**Short answer: the idea exists, this version of it doesn't.** I found no tool that gives a fiscal general a board of the school with no server, no accounts and no names. But two public Argentine projects already do most of what the server steps (4 to 6) would add. Read on December 28, 2026.
+
+### The closest ones
+
+|                           | This plan                                     | [Urna Abierta](https://github.com/bafif/urna-abierta)                  | [Los Charrúas](https://github.com/josescheifler/Weblocal)                               | [fiscal.ar](https://fiscal.ar/)                          |
+| ------------------------- | --------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| What it is                | A board for one school, on top of the counter | A whole system for a party's fiscales, free (AGPL)                     | One local party's website, with a section for fiscales                                  | The 2025 app of Fuerza Patria and Ciudad Futura          |
+| Sees several mesas        | The fiscal general, one school                | The "jefe de distrito", the mesas they are given                       | The fiscal general loads the mesas of their school. The live board is for the campaign. | Results by district and circuit                          |
+| Turnout during the day    | Each voter by order number, sent as a total   | Each voter crossed out on the padrón                                   | A total, typed now and then                                                             | Shows "asistencia". How it is collected isn't explained. |
+| Running count after 18:00 | **Yes, partials**                             | Final count per list, with a photo                                     | Final count, with a photo                                                               | Results as each category is finished                     |
+| No signal                 | QR, paste or typing                           | Works, and sends later                                                 | Needs a connection, from its description                                                | Not stated                                               |
+| What a party must set up  | Nothing                                       | A server, the padrón, and a personal link for each person              | A server, the schools, and a user for each fiscal                                       | Not open to others, as far as I can see                  |
+| Personal data             | None                                          | Names and documents of voters, and optional marks of political leaning | Names and documents of fiscales                                                         | Document or phone of each fiscal                         |
+| Used in a real election   | The counter, yes. The board, no.              | Not yet, it says so itself                                             | Not stated. Its last change is from November 2026.                                      | Made for 2025                                            |
+
+**Urna Abierta is the one to watch.** It began in November 2026, it changes every day, and it has a guide, an installer and its own load tests (200 mesas on a 1 GB server, in a lab). It is one person's work. National elections are still "under study" there. It has no partial counts and no mode without a server.
+
+### Others
+
+| Tool                                                                                                                                                                                                          | What it does                                                                                        | Why it isn't this                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [PRO's app, 2015](https://borderperiodismo.com/politica-y-economia/el-pro-usara-una-app-para-seguir-la-fiscalizacion-minuto-a-minuto-en-las-paso/)                                                            | A zone's fiscal general typed voters per mesa and results                                           | Internal, for one election. It shows that parties wanted this number. |
+| [Fiscalizando, 2015 and 2019](https://www.iproup.com/innovacion/8456-bot-ico-tecnologia-e-innovacion-Elecciones-2019-lanzan-app-gratuita-para-fiscalizar-las-mesas)                                           | Free app from the IT workers' union: mesa open, missing ballots, voters so far, telegram            | Sends to a central server. I found no newer version.                  |
+| [La Libertad Avanza, 2023](https://www.infobae.com/politica/2023/09/21/milei-ajusta-la-fiscalizacion-en-pba-una-app-para-seguir-las-mesas-voluntarios-y-fondos-para-llegar-a-40-mil-fiscales/)                | Is the fiscal there, missing ballots, photo of the certificate                                      | Internal. The campaign named lost signal as its weak point.           |
+| [Padron SDE](https://play.google.com/store/apps/details?id=com.elecciones.fiscales&hl=es_AR)                                                                                                                  | Android app to record votes and certificates, 5,000+ downloads                                      | Needs its server. Its store page says that data isn't encrypted.      |
+| [Escrutinio Córdoba](https://github.com/claudiaquirogaapp-commits/escrutinio), [Escrutinio Social](https://github.com/EscrutinioSocial/escrutinio-social), [Vigilante](https://github.com/jatitoam/vigilante) | Results from certificates, several with photos                                                      | Results only. The last two haven't changed since 2021 and 2023.       |
+| [Fiscalizá PBA](https://github.com/monkeyhorde-cloud/fiscaliza.pba)                                                                                                                                           | A proposal for 2027 with a screen per school                                                        | Slides, no app yet                                                    |
+| [Apollo](https://github.com/nditech/apollo), [Vhota](https://github.com/Vhota/tally-web)                                                                                                                      | Open source observation and parallel counts, any country                                            | For a central team. Vhota says not to use it in a real election yet.  |
+| [Vote360](https://vote360.co/mexico), [Monitoreo de casillas](https://monitoreodecasillas.com/), [Personeros 21](https://desarrollo21.pe/apps/personeros21)                                                   | Paid systems in Mexico, Colombia and Peru. Vote360 has a general representative over several mesas. | No public price, and built around supporter lists or certificates     |
+| [Labour's telling app](https://help.labour.org.uk/support/solutions/articles/103000301086-telling-app-how-to) (UK)                                                                                            | Type the number of each voter, like this app                                                        | Needs the party's voter database                                      |
+
+### What it means for this plan
+
+- **Steps 1 to 3 still make sense.** Nothing I found does them without a server, and they cost a fiscal nothing to try.
+- **Before step 4, try Urna Abierta first.** If the QR board isn't enough on June 13, run one rehearsal with it before writing a server. It is a better answer for a party that wants crossed-out voters by name, and can run a server and register its database. It is a worse one for a fiscal general who only wants the numbers of a school that same day.
+- **Build our server only if** that rehearsal shows that installing it, or loading the padrón, is too much for one school.
+- **Its code can't be copied here freely.** With the AGPL, an app that includes it has to be published under the same licence. Ideas are fine.
+- **What sets this app apart** is no names, no server and no setup, plus the partial counts. Those are the things to protect in each step.
+
+### Where I looked
+
+Web searches in Spanish, English and Portuguese, GitHub's search, and the pages above. I read the code or the README of every GitHub project in the tables. Some rows (PRO, Fiscalizando, La Libertad Avanza, Labour) come from press or help pages read on December 27.
+
+**Not confirmed:** I installed none of them. Apps behind a party's login can't be seen from outside, so an internal one with the same board may exist. App stores can't be searched from here. I also couldn't read the page of [Electo](https://www.appelecto.com/), which shows nothing without running it.
 
 ## Web app or native app
 
