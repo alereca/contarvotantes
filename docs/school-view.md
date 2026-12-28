@@ -93,8 +93,10 @@ Today's summary has a time and nothing else: no date, no `seq`, no phone. A mesa
 **What it carries:** the same totals that the server would get, the mesa number, an identifier of that phone, and `seq`. Never order numbers.
 
 ```text
-CVT1:<totals in base64url>
+CVT1:1234/350/214/30214465/k3f9/41
 ```
+
+In order: mesa, electors, voters so far, the time in minutes since 1970, the phone's identifier, and `seq`. It is plain text, so it can be checked by eye and later versions can add fields at the end.
 
 **It isn't a link, on purpose.** An iPhone's camera would open a link in Safari, which doesn't share storage with the installed app, so the totals would never reach the board. The scan always happens inside the app, on every phone. If someone uses the phone's own camera, they get a text that can be pasted into the board.
 
@@ -102,9 +104,9 @@ Sizes from a sample encoding, not yet tried on phones:
 
 | Content                  | Characters | QR size |
 | ------------------------ | ---------- | ------- |
-| Turnout only             | 32         | 29 × 29 |
-| 3 categories of 15 lists | 104        | 41 × 41 |
-| 5 categories of 30 lists | 252        | 65 × 65 |
+| Turnout only             | 34         | 29 × 29 |
+| 3 categories of 15 lists | 139        | 49 × 49 |
+| 5 categories of 30 lists | 359        | 73 × 73 |
 
 One still image is enough in every case.
 
@@ -112,7 +114,7 @@ One still image is enough in every case.
 
 **It joins the live version without conflicts:**
 
-- Each phone creates its own key, and its identifier is a short hash of that key. A mesa confirmed by QR can later join the server and prove that it is the same phone.
+- Each phone creates its own key, and its identifier is a short hash of that key. Until a server exists there is nothing to prove, so step 1 uses a random identifier. A mesa confirmed by QR can later join the server and prove that it is the same phone.
 - There is **one `seq` per phone**, the same for QR, paste and server. It is only compared with other reports of that same phone: the highest wins, however it arrived. Scanning an old QR, or a photo of one, never replaces a newer report.
 - **Between two phones of one mesa, `seq` says nothing.** The active phone counts. After a relevo, the first scan of the new phone shows "Mesa 1234 cambió de teléfono", and one tap makes it the active one.
 - The fiscal general's phone uploads what it scanned when it has signal, so the board survives a change of phone.
