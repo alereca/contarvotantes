@@ -1,4 +1,5 @@
 import { copy } from '../copy';
+import { type ReportId } from './phone';
 import { padronPage, type Entry, type Tally } from './tally';
 
 const HOUR = 60 * 60 * 1000;
@@ -65,7 +66,11 @@ export const turnoutPace = (tally: Tally, now: Date) => {
   return { votersPerHour, projectedTurnout };
 };
 
-export const formatShareSummary = (tally: Tally, now: Date) => {
+export const formatShareSummary = (
+  tally: Tally,
+  now: Date,
+  report?: ReportId,
+) => {
   const voted = tally.entries.length;
   const percentage = Math.min(100, (voted / tally.electors) * 100);
   const { votersPerHour } = turnoutPace(tally, now);
@@ -76,6 +81,8 @@ export const formatShareSummary = (tally: Tally, now: Date) => {
       ? null
       : `${copy.currentPace}: ${copy.paceValue(votersPerHour)}`,
     copy.shareTime(now.getTime()),
+    // The school board reads this line; see `parseSummaries`.
+    report ? copy.shareReport(report.seq, now, report.phone) : null,
   ]
     .filter((line) => line !== null)
     .join('\n');

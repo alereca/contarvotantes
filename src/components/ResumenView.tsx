@@ -25,8 +25,10 @@ import {
   hourlyTurnout,
   turnoutPace,
 } from '../domain/summary';
+import { nextReportId } from '../domain/phone';
 import { type Tally } from '../domain/tally';
 import CircularProgressWithLabel from './CircularProgressWithLabel';
+import ShareMesaDialog from './ShareMesaDialog';
 
 function downloadFile(content: string, type: string, filename: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -42,11 +44,14 @@ function downloadFile(content: string, type: string, filename: string) {
 export default function ResumenView({
   tally,
   onImport,
+  onSaveMesa,
 }: {
   tally: Tally;
   onImport: () => void;
+  onSaveMesa: (mesa: string) => Promise<string | null>;
 }) {
   const heading = useId();
+  const [askingMesa, setAskingMesa] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState<{
     message: string;
@@ -73,8 +78,12 @@ export default function ResumenView({
     { label: copy.electors, value: tally.electors },
   ];
 
-  const share = async () => {
-    const text = formatShareSummary(tally, new Date());
+  const share = async (mesa = tally.mesa) => {
+    const text = formatShareSummary(
+      { ...tally, mesa },
+      new Date(),
+      nextReportId(),
+    );
     if (navigator.share) {
       try {
         await navigator.share({ text });
@@ -341,7 +350,7 @@ export default function ResumenView({
         <Button
           variant="contained"
           startIcon={<ShareOutlinedIcon />}
-          onClick={() => void share()}
+          onClick={() => (tally.mesa ? void share() : setAskingMesa(true))}
         >
           {copy.shareSummary}
         </Button>
@@ -400,6 +409,16 @@ export default function ResumenView({
           </Button>
         </Stack>
       </Stack>
+      {askingMesa && (
+        <ShareMesaDialog
+          onClose={() => setAskingMesa(false)}
+          onSave={onSaveMesa}
+          onShare={(mesa) => {
+            setAskingMesa(false);
+            void share(mesa);
+          }}
+        />
+      )}
       <Snackbar
         className="no-print"
         open={notice !== null}

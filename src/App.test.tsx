@@ -90,6 +90,13 @@ const choose = (user: User, name: string) =>
     within(screen.getByRole('navigation')).getByRole('button', { name }),
   );
 
+const shareUnnumbered = async (user: User) => {
+  await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Compartir sin número' }),
+  );
+};
+
 const media = ({ desktop = false, dark = false } = {}) =>
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches:
@@ -1547,9 +1554,11 @@ describe('turnout summary', () => {
     const { user } = setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     await choose(user, 'Resumen');
-    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    await shareUnnumbered(user);
     expect(share).toHaveBeenCalledWith({
-      text: 'Resumen de la jornada\nVotaron 0 de 350 electores (0 %)\nActualizado a las 12:00',
+      text: expect.stringMatching(
+        /^Resumen de la jornada\nVotaron 0 de 350 electores \(0 %\)\nActualizado a las 12:00\nInforme 1 · \d+\/\d+ · [a-z0-9]{4}$/,
+      ),
     });
     expect(writeText).not.toHaveBeenCalled();
   });
@@ -1563,7 +1572,7 @@ describe('turnout summary', () => {
     const { user } = setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     await choose(user, 'Resumen');
-    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    await shareUnnumbered(user);
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining('Votaron 0'),
     );
@@ -1579,7 +1588,7 @@ describe('turnout summary', () => {
     const { user } = setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     await choose(user, 'Resumen');
-    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    await shareUnnumbered(user);
     expect(writeText).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -1591,7 +1600,7 @@ describe('turnout summary', () => {
       new DOMException('Denied', 'NotAllowedError'),
     );
     await choose(user, 'Resumen');
-    await user.click(screen.getByRole('button', { name: 'Compartir resumen' }));
+    await shareUnnumbered(user);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo copiar el resumen.',
     );

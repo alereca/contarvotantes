@@ -310,7 +310,8 @@ export const startNewDay = (tally: Tally): Change => ({
   tally: { ...tally, entries: [], removed: undefined },
 });
 
-const mesaNumberKey = (name: string) => name.trim().replace(/^0+(?=\d+$)/, '');
+export const mesaNumberKey = (name: string) =>
+  name.trim().replace(/^0+(?=\d+$)/, '');
 
 const duplicateMesaError = (
   store: TallyStore,
