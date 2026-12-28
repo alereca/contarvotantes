@@ -327,9 +327,13 @@ export const judgeRow = (
   };
 };
 
+/** What the fiscal general has to accept before a scan changes the board. */
+export type ScanConcern = 'otherPhone' | 'otherDay' | 'older' | Warning;
+
 /**
  * What a scan does to the board. The scan happens at the mesa, so a clock that
- * is wrong doesn't matter: the number is from now at the latest.
+ * is ahead doesn't matter: the number is from now at the latest. A QR left open
+ * since before a correction by hand looks the same as a slow clock, so it asks.
  */
 export const judgeScan = (
   school: School,
@@ -345,7 +349,18 @@ export const judgeScan = (
     },
     now,
   );
-  return { ...row, mesa, otherDay };
+  const older =
+    !otherDay &&
+    row.previous !== undefined &&
+    row.previous.seq === undefined &&
+    isLater(row.previous, report);
+  const concerns: ScanConcern[] = [
+    ...(row.verdict === 'otherPhone' ? (['otherPhone'] as const) : []),
+    ...(otherDay ? (['otherDay'] as const) : []),
+    ...(older ? (['older'] as const) : []),
+    ...row.warnings,
+  ];
+  return { ...row, mesa, concerns };
 };
 
 export const isSafe = ({ verdict, warnings }: PasteRow) =>

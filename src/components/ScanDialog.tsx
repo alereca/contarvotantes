@@ -14,54 +14,56 @@ import {
 import { copy } from '../copy';
 import {
   applyReport,
-  isSafe,
   judgeScan,
   parseTotals,
+  type ScannedTotals,
   type School,
 } from '../domain/school';
 import { useQrScanner } from '../useQrScanner';
 
 interface ScanDialogProps {
-  school: School;
   onClose: () => void;
   onUpdate: (change: (school: School) => School) => void;
 }
 
 type Scan = ReturnType<typeof judgeScan>;
-type Result = { scan: Scan; status: 'added' | 'old' | 'waiting' };
+type Result = {
+  totals: ScannedTotals;
+  scan: Scan;
+  status: 'added' | 'old' | 'waiting';
+};
 
-export default function ScanDialog({
-  school,
-  onClose,
-  onUpdate,
-}: ScanDialogProps) {
+export default function ScanDialog({ onClose, onUpdate }: ScanDialogProps) {
   const heading = useId();
   const description = useId();
   const [result, setResult] = useState<Result | null>(null);
   const [foreign, setForeign] = useState(false);
 
-  const add = (scan: Scan) => {
-    onUpdate((latest) => applyReport(latest, scan.mesa, scan.report));
-    setResult({ scan, status: 'added' });
-    navigator.vibrate?.(15);
+  /** Judges against the board being written, which another tab may change. */
+  const consider = (totals: ScannedTotals, accepted: Scan['concerns'] = []) => {
+    onUpdate((latest) => {
+      const scan = judgeScan(latest, totals, Date.now());
+      const status =
+        scan.verdict === 'old'
+          ? 'old'
+          : scan.concerns.every((concern) => accepted.includes(concern))
+            ? 'added'
+            : 'waiting';
+      setResult({ totals, scan, status });
+      if (status !== 'added') return latest;
+      navigator.vibrate?.(15);
+      return applyReport(latest, scan.mesa, scan.report);
+    });
   };
 
   const { video, state, retry } = useQrScanner(result === null, (text) => {
     const totals = parseTotals(text);
     setForeign(totals === null);
-    if (!totals) return;
-    const scan = judgeScan(school, totals, Date.now());
-    if (scan.verdict === 'old') setResult({ scan, status: 'old' });
-    else if (isSafe(scan) && !scan.otherDay) add(scan);
-    else setResult({ scan, status: 'waiting' });
+    if (totals) consider(totals);
   });
   const blocked = state === 'denied' || state === 'failed';
 
-  const notes = result && [
-    ...(result.scan.verdict === 'otherPhone' ? [copy.qr.otherPhone] : []),
-    ...(result.scan.otherDay ? [copy.qr.otherDay] : []),
-    ...result.scan.warnings.map((warning) => copy.school.warnings[warning]),
-  ];
+  const concerns = { ...copy.school.warnings, ...copy.qr.concerns };
 
   return (
     <Dialog
@@ -79,7 +81,7 @@ export default function ScanDialog({
           <DialogContentText id={description}>
             {copy.qr.scanHint}
           </DialogContentText>
-          {result && notes ? (
+          {result ? (
             <Box role="status">
               <Typography
                 variant="h3"
@@ -101,9 +103,9 @@ export default function ScanDialog({
                 )}
               </Typography>
               {result.status === 'waiting' ? (
-                notes.map((note) => (
-                  <Alert key={note} severity="warning" sx={{ mt: 1 }}>
-                    {note}
+                result.scan.concerns.map((concern) => (
+                  <Alert key={concern} severity="warning" sx={{ mt: 1 }}>
+                    {concerns[concern]}
                   </Alert>
                 ))
               ) : (
@@ -164,7 +166,10 @@ export default function ScanDialog({
           </Button>
         )}
         {result?.status === 'waiting' && (
-          <Button variant="contained" onClick={() => add(result.scan)}>
+          <Button
+            variant="contained"
+            onClick={() => consider(result.totals, result.scan.concerns)}
+          >
             {copy.qr.use}
           </Button>
         )}

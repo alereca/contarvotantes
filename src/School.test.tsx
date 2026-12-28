@@ -286,6 +286,24 @@ describe('QR', () => {
     await waitFor(() => expect(camera.stop).toHaveBeenCalled());
   };
 
+  /** Saves from another tab, before this one hears about it. */
+  const saveElsewhere = (
+    mesa: string,
+    voted: number,
+    phone: string,
+    seq: number,
+  ) => {
+    const at = Date.now() - 60_000;
+    const report = { voted, electors: 350, at, source: 'qr', phone, seq };
+    localStorage.setItem(
+      SCHOOL_KEY,
+      JSON.stringify({
+        version: 1,
+        mesas: [{ mesa, report, phone, seqs: { [phone]: seq } }],
+      }),
+    );
+  };
+
   it('adds each scanned mesa at once and lets go of the camera', async () => {
     const { user } = setup();
     await click(user, 'Escanear QR');
@@ -326,6 +344,45 @@ describe('QR', () => {
     expect(stored().mesas[0].report.voted).toBe(214);
     await click(user, 'Usar este número');
     expect(stored().mesas[0].report.voted).not.toBe(214);
+  });
+
+  it('asks before an old QR replaces a correction by hand', async () => {
+    const { user } = setup();
+    await click(user, 'Cargar a mano');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '1234',
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Votaron' }), '109');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Total de electores' }),
+      '350',
+    );
+    await click(user, 'Guardar');
+    await click(user, 'Escanear QR');
+    await show(code(110, minutes(14, 20)));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'parece anterior al número que ya tenés',
+    );
+    expect(stored().mesas[0].report.voted).toBe(109);
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).toBe(110);
+  });
+
+  it('keeps a newer number that arrived while a scan was waiting', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    await show(code(214, minutes(14, 10)));
+    camera.stop.mockClear();
+    camera.sees = undefined;
+    await click(user, 'Escanear otra mesa');
+    await show(code(200, minutes(14, 20), 2));
+    saveElsewhere('1234', 240, 'k3f9', 3);
+    await click(user, 'Usar este número');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'El tablero ya tiene este número, o uno más nuevo.',
+    );
+    expect(stored().mesas[0].report.voted).toBe(240);
   });
 
   it('keeps looking after a QR from somewhere else', async () => {

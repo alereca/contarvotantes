@@ -220,10 +220,14 @@ export const copy = {
     foreign: 'Ese QR no es de esta app.',
     added: 'Tablero actualizado.',
     old: 'El tablero ya tiene este número, o uno más nuevo.',
-    otherPhone:
-      'Esta mesa cambió de teléfono. Usalo solo si es el relevo de tu fiscal.',
-    otherDay:
-      'El teléfono de la mesa tiene otra fecha. Usalo solo si el número es de hoy.',
+    concerns: {
+      otherPhone:
+        'Esta mesa cambió de teléfono. Usalo solo si es el relevo de tu fiscal.',
+      older:
+        'Este QR parece anterior al número que ya tenés. Pedí que lo abran de nuevo, o usalo si está bien.',
+      otherDay:
+        'El teléfono de la mesa tiene otra fecha. Usalo solo si el número es de hoy.',
+    },
     use: 'Usar este número',
     next: 'Escanear otra mesa',
     retry: 'Probar de nuevo',

@@ -512,9 +512,13 @@ describe('the QR of a mesa', () => {
     expect(parseTotals(text)).toBeNull();
   });
 
-  it('replaces a typed total even when the clock of the mesa is behind', () => {
-    const school = board(['1234', hand(100, local(14, 20))]);
-    expect(scan(school, code(local(14, 10))).verdict).toBe('newer');
+  it('asks when a QR is older than the typed total', () => {
+    const school = board(['1234', hand(1, local(14, 20))]);
+    expect(scan(school, code(local(14, 10)))).toMatchObject({
+      verdict: 'newer',
+      concerns: ['older'],
+    });
+    expect(scan(school, code(local(14, 20))).concerns).toEqual([]);
   });
 
   it('never replaces a newer report with an old QR or a photo of one', () => {
@@ -526,12 +530,11 @@ describe('the QR of a mesa', () => {
 
   it('does not let a wrong clock make a number look newer than now', () => {
     expect(scan(emptySchool(), code(local(14, 50)))).toMatchObject({
-      otherDay: false,
-      warnings: [],
+      concerns: [],
       report: { at: now },
     });
     expect(scan(emptySchool(), code(local(14, 0, 10)))).toMatchObject({
-      otherDay: true,
+      concerns: ['otherDay'],
       report: { at: now },
     });
   });
