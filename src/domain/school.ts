@@ -1,6 +1,6 @@
 import { copy } from '../copy';
 import { isPhoneId, type ReportId } from './phone';
-import { MAX_ELECTORS, mesaNumberKey } from './tally';
+import { MAX_ELECTORS, mesaNumberKey, type Tally } from './tally';
 
 export const SCHOOL_KEY = 'contarvotantes:school';
 
@@ -12,7 +12,7 @@ const DAY_START_HOUR = 4;
 const KEEP_FOR = 15 * DAY;
 export const STALE_AFTER = 30 * MINUTE;
 
-export type ReportSource = 'paste' | 'hand';
+export type ReportSource = 'qr' | 'paste' | 'hand';
 
 /** Totals of one mesa. Never order numbers. */
 export interface SchoolReport extends Partial<ReportId> {
@@ -101,7 +101,13 @@ export const judge = (
     if (seq <= (existing?.seqs?.[phone] ?? 0)) return 'old';
     const shown = current(existing, now);
     if (!shown) return 'new';
-    if (shown.source === 'hand' && !isLater(report, shown)) return 'old';
+    // Someone standing at the mesa scans what its phone shows now.
+    if (
+      shown.source === 'hand' &&
+      report.source !== 'qr' &&
+      !isLater(report, shown)
+    )
+      return 'old';
     return existing?.phone !== undefined && existing.phone !== phone
       ? 'otherPhone'
       : 'newer';
@@ -178,6 +184,57 @@ const timeToday = (hour: number, minute: number, now: number) => {
   return date.getTime();
 };
 
+const codePattern =
+  /CVT1:([^/\s]+)\/(\d{1,3})\/(\d{1,3})\/(\d{1,10})\/([a-z0-9]{4})\/(\d{1,15})(?=[/\s]|$)/;
+
+/**
+ * What the QR of a mesa carries: mesa, electors, voted, minutes since 1970,
+ * phone and `seq`. Later versions may add fields at the end.
+ */
+export const encodeTotals = (
+  tally: Tally,
+  { phone, seq }: ReportId,
+  now: Date,
+) =>
+  `CVT1:${[
+    encodeURIComponent(tally.mesa),
+    tally.electors,
+    tally.entries.length,
+    Math.floor(now.getTime() / MINUTE),
+    phone,
+    seq,
+  ].join('/')}`;
+
+export interface ScannedTotals {
+  mesa: string;
+  report: SchoolReport;
+}
+
+/** Reads a code; null when it isn't one of ours or says something impossible. */
+export const parseTotals = (text: string): ScannedTotals | null => {
+  const match = codePattern.exec(text);
+  if (!match) return null;
+  const [electors, voted, minutes, , seq] = match.slice(2).map(Number);
+  try {
+    const mesa = decodeURIComponent(match[1]).trim();
+    if (!mesa || !areTotals(voted, electors) || !Number.isSafeInteger(seq))
+      return null;
+    return {
+      mesa,
+      report: {
+        voted,
+        electors,
+        at: minutes * MINUTE,
+        source: 'qr',
+        phone: match[5],
+        seq,
+      },
+    };
+  } catch {
+    return null;
+  }
+};
+
 /** Finds every shared summary in a text, such as a run of WhatsApp messages. */
 export const parseSummaries = (text: string, now: number) => {
   const lines = text
@@ -233,6 +290,17 @@ export const parseSummaries = (text: string, now: number) => {
       },
     });
   });
+  // A phone's own camera shows the QR as text, which can be pasted too.
+  for (const line of lines.filter((text) => text.includes('CVT1:'))) {
+    const code = parseTotals(line);
+    if (!code) unreadableCount++;
+    else if (!isSameDay(code.report.at, now)) otherDayCount++;
+    else
+      summaries.push({
+        ...code,
+        report: { ...code.report, source: 'paste' },
+      });
+  }
   return { summaries, otherDayCount, unreadableCount };
 };
 
@@ -257,6 +325,27 @@ export const judgeRow = (
     warnings: warningsOf(summary.report, previous, now),
     ...(previous && { previous }),
   };
+};
+
+/**
+ * What a scan does to the board. The scan happens at the mesa, so a clock that
+ * is wrong doesn't matter: the number is from now at the latest.
+ */
+export const judgeScan = (
+  school: School,
+  { mesa, report }: ScannedTotals,
+  now: number,
+) => {
+  const otherDay = !isSameDay(report.at, now);
+  const row = judgeRow(
+    findMesa(school, mesa),
+    {
+      mesa,
+      report: { ...report, at: otherDay ? now : Math.min(report.at, now) },
+    },
+    now,
+  );
+  return { ...row, mesa, otherDay };
 };
 
 export const isSafe = ({ verdict, warnings }: PasteRow) =>
@@ -367,7 +456,9 @@ const isReport = (value: unknown): value is SchoolReport => {
   return (
     areTotals(report?.voted, report?.electors) &&
     Number.isFinite(report?.at) &&
-    (report?.source === 'paste' || report?.source === 'hand') &&
+    (report?.source === 'qr' ||
+      report?.source === 'paste' ||
+      report?.source === 'hand') &&
     (report.phone === undefined) === (report.seq === undefined) &&
     (report.phone === undefined || isPhoneId(report.phone)) &&
     (report.seq === undefined || Number.isSafeInteger(report.seq))
