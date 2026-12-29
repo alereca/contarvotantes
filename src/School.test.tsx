@@ -369,6 +369,22 @@ describe('QR', () => {
     expect(stored().mesas[0].report.voted).toBe(110);
   });
 
+  it('asks again when the number being replaced is another one', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    await show(code(214, minutes(14, 10)));
+    camera.stop.mockClear();
+    camera.sees = undefined;
+    await click(user, 'Escanear otra mesa');
+    await show(code(200, minutes(14, 20), 1, 'bbbb'));
+    saveElsewhere('1234', 240, 'cccc', 1);
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).toBe(240);
+    expect(screen.getByRole('status')).toHaveTextContent('240 → 200 de 350');
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).toBe(200);
+  });
+
   it('keeps a newer number that arrived while a scan was waiting', async () => {
     const { user } = setup();
     await click(user, 'Escanear QR');

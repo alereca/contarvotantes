@@ -27,6 +27,9 @@ interface ScanDialogProps {
 }
 
 type Scan = ReturnType<typeof judgeScan>;
+/** What the person saw when accepting a scan, to tell when it is another case. */
+const approvalOf = ({ concerns, previous }: Scan) =>
+  JSON.stringify([concerns, previous]);
 type Result = {
   totals: ScannedTotals;
   scan: Scan;
@@ -40,13 +43,13 @@ export default function ScanDialog({ onClose, onUpdate }: ScanDialogProps) {
   const [foreign, setForeign] = useState(false);
 
   /** Judges against the board being written, which another tab may change. */
-  const consider = (totals: ScannedTotals, accepted: Scan['concerns'] = []) => {
+  const consider = (totals: ScannedTotals, approval?: string) => {
     onUpdate((latest) => {
       const scan = judgeScan(latest, totals, Date.now());
       const status =
         scan.verdict === 'old'
           ? 'old'
-          : scan.concerns.every((concern) => accepted.includes(concern))
+          : scan.concerns.length === 0 || approvalOf(scan) === approval
             ? 'added'
             : 'waiting';
       setResult({ totals, scan, status });
@@ -168,7 +171,7 @@ export default function ScanDialog({ onClose, onUpdate }: ScanDialogProps) {
         {result?.status === 'waiting' && (
           <Button
             variant="contained"
-            onClick={() => consider(result.totals, result.scan.concerns)}
+            onClick={() => consider(result.totals, approvalOf(result.scan))}
           >
             {copy.qr.use}
           </Button>
