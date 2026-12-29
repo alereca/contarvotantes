@@ -224,7 +224,7 @@ export default function SchoolView({
       </Typography>
       {dialog === 'scan' && <ScanDialog onClose={close} onUpdate={onUpdate} />}
       {dialog === 'paste' && (
-        <PasteDialog school={school} onClose={close} onApply={update} />
+        <PasteDialog school={school} onClose={close} onUpdate={onUpdate} />
       )}
       {(dialog === 'type' || (dialog && typeof dialog === 'object')) && (
         <HandTotalsDialog

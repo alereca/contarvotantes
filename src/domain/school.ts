@@ -366,6 +366,10 @@ export const judgeScan = (
 export const isSafe = ({ verdict, warnings }: PasteRow) =>
   (verdict === 'new' || verdict === 'newer') && warnings.length === 0;
 
+/** What a person saw when accepting a row, to tell when it is another case. */
+export const approvalOf = ({ verdict, warnings, previous }: PasteRow) =>
+  JSON.stringify([verdict, warnings, previous]);
+
 /** The last report of each phone. Undated ones only count when alone. */
 const latestPerPhone = (summaries: PastedSummary[]) => {
   const latest = new Map<string | undefined, PastedSummary>();
@@ -500,12 +504,14 @@ export const loadSchool = (now = Date.now()): School => {
     const school = JSON.parse(localStorage.getItem(SCHOOL_KEY) ?? 'null');
     if (school?.version !== 1 || !Array.isArray(school.mesas))
       return emptySchool();
-    return {
+    const stored: SchoolMesa[] = school.mesas.filter(isSchoolMesa);
+    const kept: School = {
       version: 1,
-      mesas: school.mesas
-        .filter(isSchoolMesa)
-        .filter(({ report }: SchoolMesa) => now - report.at < KEEP_FOR),
+      mesas: stored.filter(({ report }) => now - report.at < KEEP_FOR),
     };
+    // Expired numbers leave the phone, not only the screen.
+    if (kept.mesas.length < stored.length) saveSchool(kept);
+    return kept;
   } catch {
     return emptySchool();
   }
