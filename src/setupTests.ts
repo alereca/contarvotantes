@@ -13,5 +13,5 @@ vi.mock('virtual:pwa-register/react', () => ({
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  localStorage.clear();
+  globalThis.localStorage?.clear();
 });
