@@ -1,10 +1,24 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { SCHOOL_KEY, type School } from './domain/school';
 import { SCHOOL_BOARD_KEY } from './useSchool';
+
+const camera = vi.hoisted(() => ({
+  /** What the camera sees until a test changes it. */
+  sees: undefined as string | undefined,
+  open: vi.fn(),
+  stop: vi.fn(),
+}));
+vi.mock('qr/dom.js', () => ({
+  QRCanvas: class {},
+  rearCamera: async () => {
+    await camera.open();
+    return { readFrame: async () => camera.sees, stop: camera.stop };
+  },
+}));
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -70,6 +84,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  camera.sees = undefined;
+  camera.open.mockReset();
+  camera.stop.mockReset();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -451,5 +468,195 @@ describe('school board', () => {
     await click(user, 'Actualizar 1 mesa');
     expect(board()).toHaveTextContent('Votaron 0 de 350 electores en 1 mesa');
     expect(stored().mesas[0].mesa).toBe('1234');
+  });
+});
+
+describe('QR', () => {
+  const minutes = (hour: number, minute = 0, day = 13) =>
+    new Date(2027, 5, day, hour, minute).getTime() / 60_000;
+  const code = (voted: number, at: number, seq = 1, phone = 'k3f9') =>
+    `CVT1:1234/350/${voted}/${at}/${phone}/${seq}`;
+  const show = async (text: string) => {
+    camera.sees = text;
+    await waitFor(() => expect(camera.stop).toHaveBeenCalled());
+  };
+
+  /** Saves from another tab, before this one hears about it. */
+  const saveElsewhere = (
+    mesa: string,
+    voted: number,
+    phone: string,
+    seq: number,
+  ) => {
+    const at = Date.now() - 60_000;
+    const report = { voted, electors: 350, at, source: 'qr', phone, seq };
+    localStorage.setItem(
+      SCHOOL_KEY,
+      JSON.stringify({
+        version: 1,
+        mesas: [{ mesa, report, phone, seqs: { [phone]: seq } }],
+      }),
+    );
+  };
+
+  it('adds each scanned mesa at once and lets go of the camera', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    expect(await screen.findByLabelText('Cámara')).toBeInTheDocument();
+    await show(code(214, minutes(14, 25)));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Mesa 1234214 de 350Tablero actualizado.',
+    );
+    expect(stored().mesas[0].report).toMatchObject({
+      voted: 214,
+      source: 'qr',
+    });
+
+    camera.stop.mockClear();
+    camera.sees = undefined;
+    await click(user, 'Escanear otra mesa');
+    await show(code(214, minutes(14, 25)));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'El tablero ya tiene este número, o uno más nuevo.',
+    );
+    await click(user, 'Cerrar');
+    expect(board()).toHaveTextContent('hace 5 min · QR');
+  });
+
+  it.each([
+    ['another phone', code(230, minutes(14, 28), 1, 'bbbb'), 'relevo'],
+    ['another date', code(230, minutes(14, 28, 10), 2), 'otra fecha'],
+    ['fewer voters', code(200, minutes(14, 28), 2), 'menos votantes'],
+  ])('asks before using a number from %s', async (_, text, reason) => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    await show(code(214, minutes(14, 25)));
+    camera.stop.mockClear();
+    camera.sees = undefined;
+    await click(user, 'Escanear otra mesa');
+    await show(text);
+    expect(screen.getByRole('status')).toHaveTextContent(reason);
+    expect(stored().mesas[0].report.voted).toBe(214);
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).not.toBe(214);
+  });
+
+  it('asks before an old QR replaces a correction by hand', async () => {
+    const { user } = setup();
+    await click(user, 'Cargar a mano');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '1234',
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Votaron' }), '109');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Total de electores' }),
+      '350',
+    );
+    await click(user, 'Guardar');
+    await click(user, 'Escanear QR');
+    await show(code(110, minutes(14, 20)));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'parece anterior al número que ya tenés',
+    );
+    expect(stored().mesas[0].report.voted).toBe(109);
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).toBe(110);
+  });
+
+  it('asks again when the number being replaced is another one', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    await show(code(214, minutes(14, 10)));
+    camera.stop.mockClear();
+    camera.sees = undefined;
+    await click(user, 'Escanear otra mesa');
+    await show(code(200, minutes(14, 20), 1, 'bbbb'));
+    saveElsewhere('1234', 240, 'cccc', 1);
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).toBe(240);
+    expect(screen.getByRole('status')).toHaveTextContent('240 → 200 de 350');
+    await click(user, 'Usar este número');
+    expect(stored().mesas[0].report.voted).toBe(200);
+  });
+
+  it('keeps a newer number that arrived while a scan was waiting', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    await show(code(214, minutes(14, 10)));
+    camera.stop.mockClear();
+    camera.sees = undefined;
+    await click(user, 'Escanear otra mesa');
+    await show(code(200, minutes(14, 20), 2));
+    saveElsewhere('1234', 240, 'k3f9', 3);
+    await click(user, 'Usar este número');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'El tablero ya tiene este número, o uno más nuevo.',
+    );
+    expect(stored().mesas[0].report.voted).toBe(240);
+  });
+
+  it('keeps looking after a QR from somewhere else', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    camera.sees = 'https://example.com';
+    expect(
+      await screen.findByText('Ese QR no es de esta app.'),
+    ).toBeInTheDocument();
+    expect(camera.stop).not.toHaveBeenCalled();
+    await click(user, 'Cerrar');
+    expect(camera.stop).toHaveBeenCalled();
+  });
+
+  it('explains a refused camera and tries again', async () => {
+    const { user } = setup();
+    camera.open.mockRejectedValueOnce(
+      new DOMException('Denied', 'NotAllowedError'),
+    );
+    await click(user, 'Escanear QR');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La app no tiene permiso para usar la cámara.',
+    );
+    await click(user, 'Probar de nuevo');
+    await show(code(214, minutes(14, 25)));
+    expect(stored().mesas).toHaveLength(1);
+  });
+
+  it('lets go of the camera while the app is hidden', async () => {
+    const { user } = setup();
+    await click(user, 'Escanear QR');
+    await vi.waitFor(() => expect(camera.open).toHaveBeenCalledOnce());
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await vi.waitFor(() => expect(camera.stop).toHaveBeenCalled());
+    visibility.mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await vi.waitFor(() => expect(camera.open).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows the QR of the mesa, and asks for its number first', async () => {
+    const { user } = setup();
+    await click(user, 'Resumen');
+    await click(user, 'Mostrar QR');
+    expect(
+      screen.queryByRole('button', { name: 'Compartir sin número' }),
+    ).not.toBeInTheDocument();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Número de mesa' }),
+      '1234',
+    );
+    await click(user, 'Guardar y mostrar');
+    const image = await screen.findByRole('img', {
+      name: 'Código QR. Mesa 1234. Votaron 0 de 350 electores',
+    });
+    expect(image).toHaveAttribute(
+      'src',
+      expect.stringMatching(/^data:image\/svg\+xml,/),
+    );
+    expect(
+      await screen.findByRole('dialog', { name: 'Mesa 1234' }),
+    ).toHaveTextContent('Actualizado a las 14:30');
   });
 });

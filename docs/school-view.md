@@ -118,7 +118,7 @@ One still image is enough in every case.
 - There is **one `seq` per phone**, the same for QR, paste and server. It is only compared with other reports of that same phone: the highest wins, however it arrived. Scanning an old QR, or a photo of one, never replaces a newer report.
 - **Between two phones of one mesa, `seq` says nothing.** The active phone counts. After a relevo, the first scan of the new phone shows "Mesa 1234 cambió de teléfono", and one tap makes it the active one.
 - The fiscal general's phone uploads what it scanned when it has signal, so the board survives a change of phone.
-- A typed total stays until the next scan of that mesa, or a pasted summary with a later time. It is marked "a mano".
+- A typed total stays until the next scan of that mesa, or a pasted summary with a later time. It is marked "a mano". A QR older than the typed total asks first: it can be a screen left open since before the correction, or a slow clock.
 
 **The dependency:** iPhones have no barcode reader for web pages (it is off by default in Safari), so the app needs a library. I'd use [`qr`](https://www.npmjs.com/package/qr): it writes and reads codes, has no dependencies of its own, a license that allows this use (MIT or Apache 2.0), and a release from September 2026. By its own figures it adds about 15 KB compressed. The older `jsqr` hasn't been updated since 2021, and `zxing-wasm` weighs over 400 KB.
 

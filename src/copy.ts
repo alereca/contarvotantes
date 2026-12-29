@@ -136,14 +136,15 @@ export const copy = {
       'Para fiscales generales: reuní los totales de todas las mesas en este teléfono.',
     empty: 'Todavía no hay mesas en el tablero.',
     emptyHint:
-      'Pegá los resúmenes que mandan los fiscales, o cargá los totales a mano.',
+      'Escaneá el QR del teléfono de cada mesa, pegá los resúmenes que mandan los fiscales, o cargá los totales a mano.',
     keptHint:
       'Guarda solo totales y queda en este teléfono. Cada número se borra a los 15 días.',
+    scan: 'Escanear QR',
     paste: 'Pegar resúmenes',
     type: 'Cargar a mano',
     totals: (voted: number, electors: number, mesas: number) =>
       `Votaron ${voted} de ${electors} electores en ${mesas} ${mesas === 1 ? 'mesa' : 'mesas'}`,
-    source: { paste: 'pegado', hand: 'a mano' },
+    source: { qr: 'QR', paste: 'pegado', hand: 'a mano' },
     age: (at: number, now: number) => {
       const minutes = Math.max(0, Math.floor((now - at) / 60_000));
       if (minutes < 1) return 'recién';
@@ -160,7 +161,7 @@ export const copy = {
     edit: (mesa: string) => `Corregir ${mesa}`,
     removeMesa: 'Quitar del tablero',
     typeHint:
-      'El número queda marcado "a mano" hasta que pegues un resumen más nuevo de esa mesa.',
+      'El número queda marcado "a mano" hasta que escanees el QR de esa mesa o pegues un resumen más nuevo.',
     votedField: 'Votaron',
     mesaRequired: 'Ingresá el número de mesa.',
     electorsInvalid: (max: number) =>
@@ -200,6 +201,36 @@ export const copy = {
     alreadyNewer: 'El tablero ya tiene un número más nuevo de esa mesa.',
     confirm: (count: number) =>
       count === 1 ? 'Actualizar 1 mesa' : `Actualizar ${count} mesas`,
+  },
+  qr: {
+    show: 'Mostrar QR',
+    showHint:
+      'Mostráselo al fiscal general, que lo escanea con esta misma app. Lleva solo los totales.',
+    image: (summary: string) => `Código QR. ${summary}`,
+    failed:
+      'No se pudo crear el QR. Revisá que el número de mesa no sea muy largo.',
+    save: 'Guardar y mostrar',
+    scanHint: 'Apuntá al QR que muestra el teléfono de la mesa.',
+    camera: 'Cámara',
+    starting: 'Abriendo la cámara…',
+    denied:
+      'La app no tiene permiso para usar la cámara. Podés habilitarlo en los ajustes del teléfono, o pegar los resúmenes.',
+    noCamera:
+      'No se pudo abrir la cámara. Probá de nuevo, o pegá los resúmenes.',
+    foreign: 'Ese QR no es de esta app.',
+    added: 'Tablero actualizado.',
+    old: 'El tablero ya tiene este número, o uno más nuevo.',
+    concerns: {
+      otherPhone:
+        'Esta mesa cambió de teléfono. Usalo solo si es el relevo de tu fiscal.',
+      older:
+        'Este QR parece anterior al número que ya tenés. Pedí que lo abran de nuevo, o usalo si está bien.',
+      otherDay:
+        'El teléfono de la mesa tiene otra fecha. Usalo solo si el número es de hoy.',
+    },
+    use: 'Usar este número',
+    next: 'Escanear otra mesa',
+    retry: 'Probar de nuevo',
   },
   handover: {
     copy: 'Copiar código de relevo',

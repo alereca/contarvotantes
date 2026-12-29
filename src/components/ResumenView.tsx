@@ -3,6 +3,7 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import QrCode2Icon from '@mui/icons-material/QrCode2';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import {
@@ -15,6 +16,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import encodeQR from 'qr';
 import { copy } from '../copy';
 import { encodeHandoverCode } from '../domain/handover';
 import {
@@ -26,8 +28,10 @@ import {
   turnoutPace,
 } from '../domain/summary';
 import { nextReportId } from '../domain/phone';
+import { encodeTotals } from '../domain/school';
 import { type Tally } from '../domain/tally';
 import CircularProgressWithLabel from './CircularProgressWithLabel';
+import QrDialog, { type QrCode } from './QrDialog';
 import ShareMesaDialog from './ShareMesaDialog';
 
 function downloadFile(content: string, type: string, filename: string) {
@@ -51,7 +55,8 @@ export default function ResumenView({
   onSaveMesa: (mesa: string) => Promise<string | null>;
 }) {
   const heading = useId();
-  const [askingMesa, setAskingMesa] = useState(false);
+  const [askingMesa, setAskingMesa] = useState<'share' | 'qr' | null>(null);
+  const [code, setCode] = useState<QrCode | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState<{
     message: string;
@@ -94,6 +99,21 @@ export default function ResumenView({
       }
     }
     await copyText(text, copy.summaryCopied, copy.summaryCopyError);
+  };
+
+  const showQr = (mesa = tally.mesa) => {
+    const at = new Date();
+    try {
+      const totals = encodeTotals({ ...tally, mesa }, nextReportId(), at);
+      setCode({
+        svg: encodeQR(totals, 'svg', { border: 4 }),
+        mesa: copy.mesa(mesa),
+        turnout: copy.turnoutCount(voted, tally.electors),
+        time: copy.shareTime(at.getTime()),
+      });
+    } catch {
+      setNotice({ message: copy.qr.failed, severity: 'error' });
+    }
   };
 
   const copyText = async (text: string, success: string, error: string) => {
@@ -350,9 +370,16 @@ export default function ResumenView({
         <Button
           variant="contained"
           startIcon={<ShareOutlinedIcon />}
-          onClick={() => (tally.mesa ? void share() : setAskingMesa(true))}
+          onClick={() => (tally.mesa ? void share() : setAskingMesa('share'))}
         >
           {copy.shareSummary}
+        </Button>
+        <Button
+          variant="outlined"
+          startIcon={<QrCode2Icon />}
+          onClick={() => (tally.mesa ? showQr() : setAskingMesa('qr'))}
+        >
+          {copy.qr.show}
         </Button>
         <Divider />
         <Typography variant="h3" component="h3">
@@ -411,14 +438,20 @@ export default function ResumenView({
       </Stack>
       {askingMesa && (
         <ShareMesaDialog
-          onClose={() => setAskingMesa(false)}
+          saveLabel={
+            askingMesa === 'share' ? copy.shareMesa.save : copy.qr.save
+          }
+          canSkip={askingMesa === 'share'}
+          onClose={() => setAskingMesa(null)}
           onSave={onSaveMesa}
-          onShare={(mesa) => {
-            setAskingMesa(false);
-            void share(mesa);
+          onDone={(mesa) => {
+            setAskingMesa(null);
+            if (askingMesa === 'share') void share(mesa);
+            else showQr(mesa);
           }}
         />
       )}
+      {code && <QrDialog code={code} onClose={() => setCode(null)} />}
       <Snackbar
         className="no-print"
         open={notice !== null}
