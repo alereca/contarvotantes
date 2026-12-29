@@ -11,6 +11,26 @@
     />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Contarvotantes</title>
+    <script>
+      // While a deploy spreads, this page and its script can come from different
+      // versions. Without the script the screen would stay blank.
+      addEventListener(
+        'error',
+        ({ target }) => {
+          // Only the app's own script. One that a browser extension adds must
+          // not interrupt an app that is already open.
+          if (!(target instanceof HTMLScriptElement)) return;
+          if (!target.src.startsWith(`${location.origin}/`)) return;
+          document.getElementById('root').innerHTML =
+            '<p role="alert" style="margin: 24px; font: 18px sans-serif">' +
+            'No se pudo abrir la app. Reintentando en unos segundos…<br><br>' +
+            'Si ya cargaste votantes, siguen guardados en este teléfono: ' +
+            'no borres los datos del navegador.</p>';
+          setTimeout(() => location.reload(), 5000);
+        },
+        true,
+      );
+    </script>
   </head>
   <body>
     <noscript>Activá JavaScript para usar Contarvotantes.</noscript>
