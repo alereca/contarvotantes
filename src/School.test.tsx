@@ -241,6 +241,33 @@ describe('school board', () => {
     });
   });
 
+  it('keeps a typed total over an older report, whatever is unticked', async () => {
+    const { user } = setup();
+    await paste(user, summary('Mesa 1', 90, '12:00'));
+    await click(user, 'Actualizar 1 mesa');
+    vi.setSystemTime(new Date(2027, 5, 13, 13, 0));
+    await click(user, 'Corregir Mesa 1');
+    const voted = screen.getByRole('textbox', { name: 'Votaron' });
+    await user.clear(voted);
+    await user.type(voted, '100');
+    await click(user, 'Guardar');
+    vi.setSystemTime(new Date(2027, 5, 13, 14, 30));
+    await paste(
+      user,
+      [
+        summary('Mesa 1', 110, '13:15', 'Informe 2 · 13/6 · k3f9'),
+        summary('Mesa 1', 95, '12:45', 'Informe 1 · 13/6 · bbbb'),
+      ].join('\n'),
+    );
+    await user.click(screen.getByRole('checkbox', { name: /→ 110/ }));
+    await user.click(screen.getByRole('checkbox', { name: /→ 95/ }));
+    await click(user, 'Actualizar 1 mesa');
+    expect(stored().mesas[0].report).toMatchObject({
+      voted: 100,
+      source: 'hand',
+    });
+  });
+
   it('keeps a row unticked when its mesa is the same number', async () => {
     const { user } = setup();
     await paste(user, summary('Resumen de la jornada', 80, '13:00'));

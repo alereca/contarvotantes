@@ -122,7 +122,11 @@ export default function PasteDialog({
       if (current.some(({ checked }) => !checked)) return latest;
       applied = true;
       return current.reduce(
-        (board, { row }) => applyReport(board, row.mesa!, row.report),
+        // The preview compared this row to one that may be unticked by now.
+        (board, { row }) =>
+          judgeRow(findMesa(board, row.mesa!), row, now).verdict === 'old'
+            ? board
+            : applyReport(board, row.mesa!, row.report),
         latest,
       );
     });
