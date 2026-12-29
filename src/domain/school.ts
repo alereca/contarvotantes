@@ -262,11 +262,9 @@ export const judgeRow = (
 export const isSafe = ({ verdict, warnings }: PasteRow) =>
   (verdict === 'new' || verdict === 'newer') && warnings.length === 0;
 
-/** What a person has to accept before a row changes the board. */
-export const concernsOf = ({ verdict, warnings }: PasteRow) => [
-  ...(verdict === 'otherPhone' ? (['otherPhone'] as const) : []),
-  ...warnings,
-];
+/** What a person saw when accepting a row, to tell when it is another case. */
+export const approvalOf = ({ verdict, warnings, previous }: PasteRow) =>
+  JSON.stringify([verdict, warnings, previous]);
 
 /** The last report of each phone. Undated ones only count when alone. */
 const latestPerPhone = (summaries: PastedSummary[]) => {

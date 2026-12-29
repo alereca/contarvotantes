@@ -203,6 +203,55 @@ describe('school board', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('asks again when the phone being replaced is another one', async () => {
+    const { user } = setup();
+    await paste(user, summary('Mesa 1', 100, '13:00'));
+    await click(user, 'Actualizar 1 mesa');
+    await paste(
+      user,
+      summary('Mesa 1', 120, '14:00', 'Informe 1 · 13/6 · bbbb'),
+    );
+    await user.click(screen.getByRole('checkbox'));
+    changeElsewhere('1', 110, 'cccc', 1);
+    await click(user, 'Actualizar 1 mesa');
+    expect(stored().mesas[0].report.voted).toBe(110);
+    expect(
+      screen.getByRole('checkbox', { name: /110 → 120/ }),
+    ).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox'));
+    await click(user, 'Actualizar 1 mesa');
+    expect(stored().mesas[0].report.voted).toBe(120);
+  });
+
+  it('applies two phones of one mesa in the same paste', async () => {
+    const { user } = setup();
+    await paste(
+      user,
+      [
+        summary('Mesa 1', 100, '13:00'),
+        summary('Mesa 1', 120, '14:00', 'Informe 1 · 13/6 · bbbb'),
+      ].join('\n'),
+    );
+    await user.click(screen.getByRole('checkbox', { name: /120/ }));
+    await click(user, 'Actualizar 1 mesa');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(stored().mesas[0].report).toMatchObject({
+      voted: 120,
+      phone: 'bbbb',
+    });
+  });
+
+  it('keeps a row unticked when its mesa is the same number', async () => {
+    const { user } = setup();
+    await paste(user, summary('Resumen de la jornada', 80, '13:00'));
+    const number = screen.getByRole('textbox', { name: 'Número de mesa' });
+    await user.type(number, '7');
+    await user.click(screen.getByRole('checkbox'));
+    await user.type(number, '0', { initialSelectionStart: 0 });
+    expect(number).toHaveValue('07');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+  });
+
   it('drops a tick when its row gets another mesa', async () => {
     const { user } = setup();
     changeElsewhere('1', 120, 'k3f9', 5);
