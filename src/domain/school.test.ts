@@ -1,13 +1,18 @@
+import encodeQR from 'qr';
+import decodeQR from 'qr/decode.js';
 import { describe, expect, it, vi } from 'vitest';
 import { nextReportId, PHONE_KEY } from './phone';
 import {
   applyReport,
   emptySchool,
+  encodeTotals,
   findMesa,
   isSafe,
   judge,
+  judgeScan,
   loadSchool,
   parseSummaries,
+  parseTotals,
   previewPaste,
   readHandTotals,
   removeMesa,
@@ -449,5 +454,112 @@ describe('report numbers', () => {
     full.mockRestore();
     expect(nextReportId()).toEqual({ phone, seq: 4 });
     expect(JSON.parse(localStorage.getItem(PHONE_KEY)!).seq).toBe(4);
+  });
+});
+
+describe('the QR of a mesa', () => {
+  const tally = {
+    ...emptyTally(),
+    mesa: '1234',
+    entries: [{ orden: 1 }, { orden: 2 }],
+  };
+  const code = (at: number, seq = 1, phone = 'k3f9', mesa = '1234') =>
+    encodeTotals({ ...tally, mesa }, { phone, seq }, new Date(at));
+  const scan = (school: School, text: string, at = now) =>
+    judgeScan(school, parseTotals(text)!, at);
+
+  it('goes through an image and comes back, with only totals inside', () => {
+    const text = code(local(14, 5), 41);
+    expect(text).toBe(`CVT1:1234/350/2/${local(14, 5) / 60_000}/k3f9/41`);
+    const matrix = encodeQR(text, 'raw', { border: 4 });
+    const scale = 4;
+    const size = matrix.length * scale;
+    const data = new Uint8ClampedArray(size * size * 4).fill(255);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++)
+        if (matrix[Math.floor(y / scale)][Math.floor(x / scale)])
+          data.fill(0, (y * size + x) * 4, (y * size + x) * 4 + 3);
+    expect(decodeQR({ width: size, height: size, data })).toBe(text);
+    expect(parseTotals(text)).toEqual({
+      mesa: '1234',
+      report: {
+        voted: 2,
+        electors: 350,
+        at: local(14, 5),
+        source: 'qr',
+        phone: 'k3f9',
+        seq: 41,
+      },
+    });
+  });
+
+  it('keeps any mesa name, and ignores fields of later versions', () => {
+    for (const mesa of ['12 / B', 'Ñ 100 %', 'A:1'])
+      expect(parseTotals(code(now, 1, 'k3f9', mesa))?.mesa).toBe(mesa);
+    expect(parseTotals(`${code(now)}/9/8/7`)?.report.seq).toBe(1);
+  });
+
+  it.each([
+    'https://example.com',
+    'CVT1:',
+    'CVT1:1/350/351/30000000/k3f9/1',
+    'CVT1:1/401/1/30000000/k3f9/1',
+    'CVT1:%/350/1/30000000/k3f9/1',
+    'CVT1:1/350/1/30000000/K3F9/1',
+    'CVT1:1/350/1/30000000/k3f9/1x',
+    'CV1:abcd',
+  ])('refuses %s', (text) => {
+    expect(parseTotals(text)).toBeNull();
+  });
+
+  it('asks when a QR is older than the typed total', () => {
+    const school = board(['1234', hand(1, local(14, 20))]);
+    expect(scan(school, code(local(14, 10)))).toMatchObject({
+      verdict: 'newer',
+      concerns: ['older'],
+    });
+    expect(scan(school, code(local(14, 20))).concerns).toEqual([]);
+  });
+
+  it('never replaces a newer report with an old QR or a photo of one', () => {
+    const school = board(['1234', paste(100, local(12), 'k3f9', 5)]);
+    expect(scan(school, code(local(14), 5)).verdict).toBe('old');
+    expect(scan(school, code(local(14), 6)).verdict).toBe('newer');
+    expect(scan(school, code(local(14), 1, 'bbbb')).verdict).toBe('otherPhone');
+  });
+
+  it('does not let a wrong clock make a number look newer than now', () => {
+    expect(scan(emptySchool(), code(local(14, 50)))).toMatchObject({
+      concerns: [],
+      report: { at: now },
+    });
+    expect(scan(emptySchool(), code(local(14, 0, 10)))).toMatchObject({
+      concerns: ['otherDay'],
+      report: { at: now },
+    });
+  });
+
+  it('can be pasted as text, with the rules of a paste', () => {
+    const text = [
+      `[14:02, 13/6/2027] Ana: ${code(local(14))}`,
+      code(local(14, 0, 12), 1, 'bbbb', '7'),
+      'CVT1:roto',
+    ].join('\n');
+    expect(parseSummaries(text, now)).toEqual({
+      summaries: [{ mesa: '1234', report: paste(2, local(14)) }],
+      otherDayCount: 1,
+      unreadableCount: 1,
+    });
+  });
+
+  it('puts QR and pasted reports of one phone in the same order', () => {
+    const { mesa, report } = scan(emptySchool(), code(local(14), 2));
+    const school = applyReport(emptySchool(), mesa, report);
+    expect(accept(school, summary(1, 13, { seq: 1 }))).toEqual(school);
+    expect(accept(school, summary(9, 14, { seq: 3 })).mesas[0].report).toEqual(
+      paste(9, local(14), 'k3f9', 3),
+    );
+    saveSchool(school);
+    expect(loadSchool(now)).toEqual(school);
   });
 });

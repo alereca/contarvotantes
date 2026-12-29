@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import ContentPasteOutlinedIcon from '@mui/icons-material/ContentPasteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 import {
   Alert,
@@ -27,6 +28,7 @@ import {
 import ConfirmDialog from './ConfirmDialog';
 import HandTotalsDialog from './HandTotalsDialog';
 import PasteDialog from './PasteDialog';
+import ScanDialog from './ScanDialog';
 
 interface SchoolViewProps {
   school: School;
@@ -34,7 +36,7 @@ interface SchoolViewProps {
   onUpdate: (change: (school: School) => School) => void;
 }
 
-type OpenDialog = 'paste' | 'type' | 'clear' | SchoolMesa | null;
+type OpenDialog = 'scan' | 'paste' | 'type' | 'clear' | SchoolMesa | null;
 
 export default function SchoolView({
   school,
@@ -187,6 +189,13 @@ export default function SchoolView({
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
         <Button
           variant="contained"
+          startIcon={<QrCodeScannerIcon />}
+          onClick={() => setDialog('scan')}
+        >
+          {copy.school.scan}
+        </Button>
+        <Button
+          variant="outlined"
           startIcon={<ContentPasteOutlinedIcon />}
           onClick={() => setDialog('paste')}
         >
@@ -213,6 +222,7 @@ export default function SchoolView({
       >
         {copy.school.keptHint}
       </Typography>
+      {dialog === 'scan' && <ScanDialog onClose={close} onUpdate={onUpdate} />}
       {dialog === 'paste' && (
         <PasteDialog school={school} onClose={close} onApply={update} />
       )}

@@ -13,16 +13,21 @@ import {
 import { copy } from '../copy';
 
 interface ShareMesaDialogProps {
+  saveLabel: string;
   onClose: () => void;
   onSave: (mesa: string) => Promise<string | null>;
-  onShare: (mesa: string) => void;
+  /** Called with the saved number, or with none after skipping. */
+  onDone: (mesa: string) => void;
+  canSkip: boolean;
 }
 
 /** The school board can only place a summary that says which mesa it is. */
 export default function ShareMesaDialog({
+  saveLabel,
+  canSkip,
   onClose,
   onSave,
-  onShare,
+  onDone,
 }: ShareMesaDialogProps) {
   const heading = useId();
   const description = useId();
@@ -41,7 +46,7 @@ export default function ShareMesaDialog({
     setSaving(true);
     const result = await onSave(number);
     setSaving(false);
-    if (result === null) onShare(number);
+    if (result === null) onDone(number);
     else setError(result);
   };
 
@@ -82,11 +87,17 @@ export default function ShareMesaDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={saving} onClick={() => onShare('')}>
-          {copy.shareMesa.skip}
-        </Button>
+        {canSkip ? (
+          <Button disabled={saving} onClick={() => onDone('')}>
+            {copy.shareMesa.skip}
+          </Button>
+        ) : (
+          <Button disabled={saving} onClick={onClose}>
+            {copy.cancel}
+          </Button>
+        )}
         <Button type="submit" variant="contained" disabled={saving}>
-          {copy.shareMesa.save}
+          {saveLabel}
         </Button>
       </DialogActions>
     </Dialog>
