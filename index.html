@@ -19,7 +19,8 @@
         ({ target }) => {
           // Only the app's own script. One that a browser extension adds must
           // not interrupt an app that is already open.
-          if (target.type !== 'module') return;
+          if (!(target instanceof HTMLScriptElement)) return;
+          if (!target.src.startsWith(`${location.origin}/`)) return;
           document.getElementById('root').innerHTML =
             '<p role="alert" style="margin: 24px; font: 18px sans-serif">' +
             'No se pudo abrir la app. Reintentando en unos segundos…<br><br>' +
